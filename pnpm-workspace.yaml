@@ -1,0 +1,26 @@
+packages:
+  - contracts
+  - storage
+  - core
+  - ui
+  - shell
+
+# pnpm refuses to run dependency install scripts unless allowed here.
+# - esbuild: postinstall verifies its native binary.
+# - electron-winstaller: Squirrel installer tooling pulled in by electron-builder.
+#   We build NSIS, never Squirrel, so its script stays off.
+# Not listed because they need no install script:
+# - electron 45 downloads its binary lazily on first use.
+# - better-sqlite3 13 ships Node-API prebuilds inside the package.
+allowBuilds:
+  electron-winstaller: false
+  esbuild: true
+
+# pnpm 12 holds back very recently published versions by default; this pinned
+# version was newer than that window when the lockfile was created.
+minimumReleaseAgeExclude:
+  - eslint@10.16.0
+
+# Pin exact versions on `pnpm add` (no ^ ranges), and fail on unmet peer deps.
+saveExact: true
+strictPeerDependencies: true

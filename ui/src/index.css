@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Every colour, radius, shadow and text size the UI uses is
+ * defined here and nowhere else.
+ *
+ * `--color-*: initial` removes Tailwind's built-in palette, so `bg-gray-100` or
+ * `text-red-700` no longer exist. A colour that isn't a token fails to compile
+ * into anything, which keeps the screens from drifting away from the design.
+ */
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-white: #ffffff;
+
+  --color-page: #f5f6fa;
+  --color-surface: #ffffff;
+  --color-border: #e7e9f0;
+  --color-toggle-off: #d5d8e1;
+
+  --color-ink: #151826;
+  --color-ink-secondary: #5b6172;
+  --color-ink-muted: #697084;
+
+  --color-accent: #4f46e5;
+  --color-accent-soft: #eef0ff;
+  --color-accent-ink: #3f37c9;
+
+  --color-success-ink: #15803d;
+  --color-success-soft: #f0fdf4;
+  --color-success-border: #cdefd8;
+
+  --color-danger-ink: #b91c1c;
+  --color-danger-soft: #fef2f2;
+  --color-danger-border: #fecaca;
+
+  --color-highlight: #fef08a;
+  --color-highlight-ink: #713f12;
+
+  /* Per-app colours: bar (solid), soft (tile background), ink (text on soft). */
+  --color-app-vscode: #3b82f6;
+  --color-app-vscode-soft: #dbeafe;
+  --color-app-vscode-ink: #1d4ed8;
+  --color-app-chrome: #f59e0b;
+  --color-app-chrome-soft: #fef3c7;
+  --color-app-chrome-ink: #b45309;
+  --color-app-slack: #8b5cf6;
+  --color-app-slack-soft: #ede9fe;
+  --color-app-slack-ink: #6d28d9;
+  --color-app-word: #10b981;
+  --color-app-word-soft: #d1fae5;
+  --color-app-word-ink: #047857;
+  /* Every other app. Not in the reference; chosen from the neutral greys above. */
+  --color-app-other: #697084;
+  --color-app-other-soft: #eef0f4;
+  --color-app-other-ink: #5b6172;
+
+  --radius-card: 16px;
+  --radius-control: 11px;
+  --radius-tile: 10px;
+
+  --shadow-card: 0 1px 2px rgba(20, 24, 38, 0.04);
+
+  --text-title: 28px;
+  --text-title--line-height: 1.2;
+  --text-title--letter-spacing: -0.025em;
+  --text-title--font-weight: 800;
+  --text-card-title: 16px;
+  --text-card-title--line-height: 1.4;
+  --text-card-title--font-weight: 700;
+  --text-stat: 27px;
+  --text-stat--line-height: 1.15;
+  --text-stat--letter-spacing: -0.02em;
+  --text-stat--font-weight: 800;
+  --text-body: 14px;
+  --text-body--line-height: 1.5;
+  --text-meta: 12.5px;
+  --text-meta--line-height: 1.4;
+
+  --spacing-sidebar: 248px;
+}
+
+body {
+  @apply bg-page font-sans text-body text-ink antialiased;
+}

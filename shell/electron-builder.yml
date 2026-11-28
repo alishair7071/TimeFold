@@ -1,0 +1,47 @@
+# Run by scripts/build.ts after ui, core and capture are built.
+appId: local.timefold.desktop
+productName: TimeFold
+copyright: TimeFold
+
+directories:
+  output: release
+  buildResources: assets
+
+# The shell is fully bundled into dist/, so no node_modules are packaged.
+files:
+  - dist/**
+  - assets/**
+  - package.json
+asar: true
+npmRebuild: false
+
+# Sibling layers ship as plain folders under resources/, outside the asar
+# archive: core is run by path, capture is an .exe, and the UI is served from disk.
+extraResources:
+  - from: ../core/bundle
+    to: core
+  # electron-builder always drops folders named node_modules while copying a
+  # resource tree, so core's single native dependency is copied as its own entry.
+  - from: ../core/bundle/node_modules
+    to: core/node_modules
+  - from: ../capture/dist/timefold-capture
+    to: capture
+  - from: ../ui/dist
+    to: ui
+
+win:
+  target: nsis
+  icon: assets/app-icon.ico
+  # Code signing is out of scope for phase 1. Unsigned installers trigger a
+  # SmartScreen warning ("More info" → "Run anyway"). Resource editing stays on
+  # so TimeFold.exe gets its icon and version info.
+  signAndEditExecutable: true
+  signExecutable: false
+
+nsis:
+  artifactName: TimeFold-Setup-${version}.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  runAfterFinish: true

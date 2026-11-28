@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "timefold-capture"
+version = "0.1.0"
+description = "TimeFold capture process: watches the foreground window, emits JSON Lines on stdout."
+requires-python = ">=3.12"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+extend-exclude = ["build", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "BLE", "T20", "PL"]
+# T20 bans print(): stdout is a protocol, and a stray print corrupts it.
+ignore = ["PLR2004"]
+
+[tool.mypy]
+python_version = "3.12"
+platform = "win32"
+strict = true
+files = ["src", "tests"]
+# Editable installs use an import hook mypy can't follow; point it at the source.
+mypy_path = "src,../contracts/py"
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

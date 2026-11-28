@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "timefold-contracts"
+version = "1.0.0"
+description = "Python models generated from TimeFold's Zod contracts. Do not edit by hand."
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.14,<3"]
+
+[tool.setuptools]
+packages = ["timefold_contracts"]
+
+[tool.setuptools.package-data]
+timefold_contracts = ["py.typed"]

@@ -1,0 +1,35 @@
+{
+  "name": "timefold",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.8.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "py:setup": "tsx scripts/setup-python.ts",
+    "dev": "tsx scripts/dev.ts",
+    "dev:shell": "tsx scripts/dev-shell.ts",
+    "build": "tsx scripts/build.ts",
+    "test": "vitest run && pnpm run test:py",
+    "test:py": "tsx scripts/run-python-tool.ts capture pytest",
+    "lint": "eslint . && prettier --check . && tsx scripts/check-dependency-rules.ts && pnpm --filter @timefold/contracts run check:generated && tsx scripts/run-python-tool.ts capture ruff check . && tsx scripts/run-python-tool.ts capture ruff format --check .",
+    "typecheck": "tsc -p contracts && tsc -p storage && tsc -p core && tsc -p ui && tsc -p ui/tsconfig.node.json && tsc -p shell && tsc -p scripts && tsx scripts/run-python-tool.ts capture mypy",
+    "format": "prettier --write . && tsx scripts/run-python-tool.ts capture ruff format ."
+  },
+  "devDependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
+    "@eslint/js": "10.0.1",
+    "@timefold/contracts": "workspace:*",
+    "@types/node": "24.19.4",
+    "esbuild": "0.28.2",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.14.0",
+    "prettier": "3.10.1",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

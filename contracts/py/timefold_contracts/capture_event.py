@@ -21,11 +21,125 @@ class FocusEvent(BaseModel):
     ts: Annotated[int, Field(ge=0, le=9007199254740991)]
     pid: Annotated[int, Field(ge=0, le=9007199254740991)]
     app: str | None
+    exe_path: str | None
     title: str
 
 
-class CaptureEvent(RootModel[FocusEvent]):
+class TitleChangeEvent(BaseModel):
+    """
+    The title of the current foreground window changed.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    v: Literal[1]
+    type: Literal['title_change']
+    ts: Annotated[int, Field(ge=0, le=9007199254740991)]
+    pid: Annotated[int, Field(ge=0, le=9007199254740991)]
+    app: str | None
+    exe_path: str | None
+    title: str
+
+
+class IdleStartEvent(BaseModel):
+    """
+    No keyboard or mouse input for the idle threshold. ts = time of the last input.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    v: Literal[1]
+    type: Literal['idle_start']
+    ts: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class IdleEndEvent(BaseModel):
+    """
+    Input resumed after idle_start. ts = time of that input.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    v: Literal[1]
+    type: Literal['idle_end']
+    ts: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class SessionLockEvent(BaseModel):
+    """
+    The Windows session was locked.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    v: Literal[1]
+    type: Literal['session_lock']
+    ts: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class SessionUnlockEvent(BaseModel):
+    """
+    The Windows session was unlocked.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    v: Literal[1]
+    type: Literal['session_unlock']
+    ts: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class SystemSuspendEvent(BaseModel):
+    """
+    The machine is going to sleep or hibernate.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    v: Literal[1]
+    type: Literal['system_suspend']
+    ts: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class SystemResumeEvent(BaseModel):
+    """
+    The machine woke up.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    v: Literal[1]
+    type: Literal['system_resume']
+    ts: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class CaptureEvent(
+    RootModel[
+        FocusEvent
+        | TitleChangeEvent
+        | IdleStartEvent
+        | IdleEndEvent
+        | SessionLockEvent
+        | SessionUnlockEvent
+        | SystemSuspendEvent
+        | SystemResumeEvent
+    ]
+):
     root: Annotated[
-        FocusEvent,
+        FocusEvent
+        | TitleChangeEvent
+        | IdleStartEvent
+        | IdleEndEvent
+        | SessionLockEvent
+        | SessionUnlockEvent
+        | SystemSuspendEvent
+        | SystemResumeEvent,
         Field(description="One line of capture's stdout.", title='CaptureEvent'),
     ]

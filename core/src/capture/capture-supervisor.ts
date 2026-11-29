@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { CaptureEvent, StatusResponse } from "@timefold/contracts";
+import type { NewEvent, StatusResponse } from "@timefold/contracts";
 import type { Logger } from "pino";
 import { parseCaptureLine } from "./capture-line-parser.js";
 import { LineSplitter } from "./line-splitter.js";
@@ -16,8 +16,11 @@ const STOP_GRACE_MS = 3_000;
 export interface CaptureSupervisorOptions {
   capture: CaptureCommand;
   logger: Logger;
-  /** Called synchronously for every valid event, in order. */
-  onEvent: (event: CaptureEvent) => void;
+  /**
+   * Called synchronously, in order, for every valid event from capture and for
+   * the capture_started / capture_stopped events the supervisor writes itself.
+   */
+  onEvent: (event: NewEvent) => void;
 }
 
 /**
@@ -89,18 +92,33 @@ export class CaptureSupervisor {
       }
     });
 
+    // Bracket every run in the event log, so the duration query can end the
+    // open session the moment capture stops, whether it stopped cleanly or not
+    // (acceptance: "kill capture mid-session: the session ends there").
+    let spawnedPid: number | null = null;
+    child.on("spawn", () => {
+      if (child.pid === undefined) return;
+      spawnedPid = child.pid;
+      this.#options.onEvent({ type: "capture_started", ts: Date.now(), pid: child.pid });
+    });
+
     let settled = false;
     const onGone = (reason: string): void => {
       if (settled) return;
       settled = true;
       if (this.#child === child) this.#child = null;
+      if (spawnedPid !== null) {
+        this.#options.onEvent({ type: "capture_stopped", ts: Date.now(), pid: spawnedPid });
+      }
       this.#handleExit(reason);
     };
-    // 'error' covers spawn failure (e.g. missing exe), where 'exit' never fires.
+    // 'error' covers spawn failure (e.g. missing exe), where no exit happens.
     child.on("error", (error) => {
       onGone(`error: ${error.message}`);
     });
-    child.on("exit", (code, signal) => {
+    // 'close', not 'exit': it fires after stdout has been fully read, so every
+    // event capture printed is handed on before its capture_stopped.
+    child.on("close", (code, signal) => {
       onGone(`exit code=${String(code)} signal=${String(signal)}`);
     });
   }
@@ -116,7 +134,7 @@ export class CaptureSupervisor {
     const child = this.#child;
     if (child === null) return;
 
-    const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    const exited = new Promise<void>((resolve) => child.once("close", () => resolve()));
     child.stdin?.end();
     const timedOut = await Promise.race([
       exited.then(() => false),

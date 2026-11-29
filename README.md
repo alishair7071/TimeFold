@@ -2,7 +2,7 @@
 
 A Windows desktop app that records a searchable history of what you do on your computer. Everything stays on your machine.
 
-**Phase 1** (this code): an installable app with a tray icon. Its window lists every application switch as it happens, saved to disk.
+**Phase 2** (this code): an installable tray app that records which window is in front, when you go idle, lock the screen or sleep the machine, and shows accurate per-app time on its Home page.
 
 ## Layers
 

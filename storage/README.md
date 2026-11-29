@@ -9,6 +9,19 @@
 - `EventStore` ([event-store.ts](src/event-store.ts)) is the interface core uses.
 - `SqliteEventStore` is its one implementation, built on `better-sqlite3`.
 - WAL mode is on, so readers never wait for writers. You can open the file in a SQLite client while the app runs.
+- `insertBatch` writes a whole batch in one transaction: all of it or none.
+
+## Tables
+
+| Table               | What                                                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `events`            | Every event, one row each. Columns a type doesn't use are NULL. No CHECK on `type`: the contract decides validity |
+| `runs`              | One row per core run, for crash recovery ([ADR 7](../docs/adr/0007-durations-computed-on-read.md))                |
+| `schema_migrations` | Applied migrations and their checksums                                                                            |
+
+## Durations
+
+Sessions and per-app totals are computed on read by one SQL query with window functions. The rules are the comment at the top of [session-queries.ts](src/session-queries.ts). Read that first if a number on Home looks wrong.
 
 ## Migrations
 

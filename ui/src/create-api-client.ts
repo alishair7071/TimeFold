@@ -1,8 +1,17 @@
-import { EventsResponse, StatusResponse, type UiBridge } from "@timefold/contracts";
+import {
+  EventsResponse,
+  SessionsResponse,
+  StatusResponse,
+  SummaryResponse,
+  type UiBridge,
+} from "@timefold/contracts";
+import type { TimeRange } from "./local-time";
 
 export interface ApiClient {
   fetchEvents(limit: number): Promise<EventsResponse>;
   fetchStatus(): Promise<StatusResponse>;
+  fetchSummary(range: TimeRange): Promise<SummaryResponse>;
+  fetchSessions(range: TimeRange, limit: number): Promise<SessionsResponse>;
 }
 
 /**
@@ -26,5 +35,12 @@ export function createApiClient(bridge: UiBridge): ApiClient {
   return {
     fetchEvents: (limit) => get(`/v1/events?limit=${String(limit)}`, EventsResponse),
     fetchStatus: () => get("/v1/status", StatusResponse),
+    fetchSummary: ({ from, to }) =>
+      get(`/v1/summary?from=${String(from)}&to=${String(to)}`, SummaryResponse),
+    fetchSessions: ({ from, to }, limit) =>
+      get(
+        `/v1/sessions?from=${String(from)}&to=${String(to)}&limit=${String(limit)}`,
+        SessionsResponse,
+      ),
   };
 }

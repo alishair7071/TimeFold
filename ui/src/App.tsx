@@ -1,80 +1,40 @@
-import { useMemo } from "react";
-import { Card } from "./components/Card";
-import { Pill } from "./components/Pill";
+import { useMemo, useState } from "react";
 import { createApiClient } from "./create-api-client";
+import { EventLogPage } from "./EventLogPage";
+import { HomePage } from "./HomePage";
 import { readBridge } from "./read-bridge";
-import { Sidebar } from "./Sidebar";
-import { SwitchList } from "./SwitchList";
+import { Sidebar, type Page } from "./Sidebar";
 import { usePolling } from "./use-polling";
 
-/** Twice a second keeps "switch app, see it appear" under a second end to end. */
-const POLL_MS = 500;
-const VISIBLE_EVENTS = 200;
+/** The sidebar's "is it recording?" card. Cheap endpoint, so it can stay lively. */
+const STATUS_POLL_MS = 2_000;
+
+/**
+ * The page lives in the URL hash (#event-log), so a reload keeps you where you
+ * were. No router library: two pages don't need one.
+ */
+function pageFromHash(): Page {
+  return window.location.hash === "#event-log" ? "event-log" : "home";
+}
 
 export function App() {
   const api = useMemo(() => createApiClient(readBridge()), []);
-  const events = usePolling(
-    useMemo(
-      () => async () => {
-        const response = await api.fetchEvents(VISIBLE_EVENTS);
-        // "Today" and "Yesterday" are judged against when the data arrived.
-        // Reading the clock during render would break React's purity rule.
-        return { ...response, receivedAt: Date.now() };
-      },
-      [api],
-    ),
-    POLL_MS,
-  );
+  const [page, setPage] = useState<Page>(pageFromHash);
   const status = usePolling(
     useMemo(() => () => api.fetchStatus(), [api]),
-    POLL_MS,
+    STATUS_POLL_MS,
   );
 
-  const latest =
-    events.status === "ok"
-      ? events.data
-      : events.status === "error"
-        ? (events.lastData ?? undefined)
-        : undefined;
-  const rows = latest?.events;
+  const navigate = (next: Page): void => {
+    window.location.hash = next === "home" ? "" : next;
+    setPage(next);
+  };
 
   return (
     <div className="min-h-screen">
-      <Sidebar status={status} />
+      <Sidebar page={page} onNavigate={navigate} status={status} />
       <main className="ml-sidebar px-9 py-8">
-        <header className="mb-7">
-          <h1 className="text-title">Timeline</h1>
-          <p className="mt-1.5 text-[15px] text-ink-secondary">
-            Every app switch on this computer, newest first
-          </p>
-        </header>
-
-        {events.status === "error" && (
-          <p
-            role="alert"
-            className="mb-4 rounded-control border border-danger-border bg-danger-soft px-4 py-3 text-body text-danger-ink"
-          >
-            Could not load switches: {events.error.message}
-          </p>
-        )}
-
-        <Card className="max-w-[960px] px-6 pt-6 pb-4">
-          <div className="mb-3 flex items-center justify-between px-2">
-            <h2 className="text-card-title">App switches</h2>
-            {rows !== undefined && rows.length > 0 && (
-              <Pill>
-                {rows.length === VISIBLE_EVENTS
-                  ? `Latest ${String(VISIBLE_EVENTS)}`
-                  : `${String(rows.length)} so far`}
-              </Pill>
-            )}
-          </div>
-          {latest === undefined ? (
-            <p className="px-2 py-10 text-center text-body text-ink-muted">Loading…</p>
-          ) : (
-            <SwitchList events={latest.events} nowMs={latest.receivedAt} />
-          )}
-        </Card>
+        {page === "home" ? <HomePage api={api} /> : <EventLogPage api={api} />}
       </main>
     </div>
   );

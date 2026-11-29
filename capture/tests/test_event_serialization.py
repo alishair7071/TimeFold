@@ -5,9 +5,11 @@ import json
 
 import pytest
 from pydantic import ValidationError
-from timefold_contracts import CaptureEvent, FocusEvent
+from timefold_contracts import CaptureEvent, FocusEvent, IdleStartEvent
 
 from timefold_capture.event_writer import EventWriter
+
+CHROME_PATH = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
 
 def _focus(**overrides: object) -> CaptureEvent:
@@ -17,6 +19,7 @@ def _focus(**overrides: object) -> CaptureEvent:
         "ts": 1_764_345_600_123,
         "pid": 4120,
         "app": "chrome.exe",
+        "exe_path": CHROME_PATH,
         "title": "TimeFold",
     }
     fields.update(overrides)
@@ -36,14 +39,23 @@ def test_writes_exactly_one_utf8_json_line() -> None:
         "ts": 1_764_345_600_123,
         "pid": 4120,
         "app": "chrome.exe",
+        "exe_path": CHROME_PATH,
         "title": "Café 🦊\nsecond line",
     }
 
 
 def test_null_app_is_serialized_as_null() -> None:
     stream = io.BytesIO()
-    EventWriter(stream).write(_focus(app=None))
-    assert json.loads(stream.getvalue())["app"] is None
+    EventWriter(stream).write(_focus(app=None, exe_path=None))
+    line = json.loads(stream.getvalue())
+    assert line["app"] is None
+    assert line["exe_path"] is None
+
+
+def test_presence_events_are_a_bare_timestamp() -> None:
+    stream = io.BytesIO()
+    EventWriter(stream).write(CaptureEvent(IdleStartEvent(v=1, type="idle_start", ts=5)))
+    assert json.loads(stream.getvalue()) == {"v": 1, "type": "idle_start", "ts": 5}
 
 
 @pytest.mark.parametrize(
@@ -55,6 +67,7 @@ def test_null_app_is_serialized_as_null() -> None:
         {"ts": 1.5},
         {"pid": "4120x"},
         {"title": None},
+        {"exe_path": 42},
         {"extra": True},
     ],
 )

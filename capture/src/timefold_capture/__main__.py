@@ -2,8 +2,10 @@
 
 Thread layout:
   main             starts everything, then waits; owns shutdown
-  foreground-pump  installs the hook and runs the Win32 message loop
-  focus-worker     resolves windows and writes events to stdout
+  event-pump       installs the WinEvent hooks and the hidden system-events
+                   window, and runs the Win32 message loop
+  idle-monitor     polls for keyboard/mouse inactivity every 5 s
+  event-worker     resolves windows and writes events to stdout
   parent-watchdog  blocks on stdin; EOF means the parent died
 
 The pump is deliberately not on the main thread. GetMessageW blocks inside C,
@@ -22,10 +24,13 @@ from types import TracebackType
 
 from timefold_capture.capture_config import parse_config
 from timefold_capture.capture_logging import configure_logging
+from timefold_capture.event_pump import EventPump
+from timefold_capture.event_worker import EventWorker
 from timefold_capture.event_writer import EventWriter
-from timefold_capture.focus_worker import FocusWorker
-from timefold_capture.foreground_hook import ForegroundHook, pending_changes
+from timefold_capture.idle_monitor import IdleMonitor
 from timefold_capture.parent_watchdog import ParentWatchdog
+from timefold_capture.raw_signals import PresenceChanged, now_ms, signals
+from timefold_capture.system_events_window import session_is_locked
 
 log = logging.getLogger("timefold_capture")
 
@@ -57,21 +62,32 @@ def main() -> int:
 
     threading.excepthook = on_thread_crash
 
-    hook = ForegroundHook()
-    hook.start()
+    started_at = now_ms()
+
+    # Lock notifications only report changes. If we start (or restart after a
+    # crash) while the machine is locked, say so first, so the lock screen's
+    # own focus event isn't counted as activity. Queued before the pump starts,
+    # so it precedes the initial focus event.
+    if session_is_locked():
+        signals().put(PresenceChanged(kind="session_lock", ts=started_at))
+
+    pump = EventPump()
+    pump.start()
     try:
-        hook.wait_until_installed(_HOOK_INSTALL_TIMEOUT_S)
+        pump.wait_until_installed(_HOOK_INSTALL_TIMEOUT_S)
     except (TimeoutError, OSError):
-        log.exception("could not install foreground hook")
+        log.exception("could not install hooks")
         return 1
 
-    worker = FocusWorker(pending_changes(), EventWriter(sys.stdout.buffer), stop, stop.set)
+    worker = EventWorker(signals(), EventWriter(sys.stdout.buffer), stop, stop.set)
     worker.start()
+    idle = IdleMonitor(stop, started_at)
+    idle.start()
     ParentWatchdog(sys.stdin.fileno(), stop.set).start()
 
     try:
         while not stop.wait(0.5):
-            if not hook.is_alive():
+            if not pump.is_alive():
                 log.error("message pump exited unexpectedly")
                 crashed.set()
                 break
@@ -79,9 +95,10 @@ def main() -> int:
         log.info("interrupted")
     finally:
         stop.set()
-        hook.stop()
-        hook.join(_JOIN_TIMEOUT_S)
+        pump.stop()
+        pump.join(_JOIN_TIMEOUT_S)
         worker.join(_JOIN_TIMEOUT_S)
+        idle.join(_JOIN_TIMEOUT_S)
 
     log.info("capture stopped", extra={"crashed": crashed.is_set()})
     return 1 if crashed.is_set() else 0

@@ -1,5 +1,5 @@
 import { EventsQuery, type EventsResponse } from "@timefold/contracts";
-import type { EventStore } from "@timefold/storage";
+import type { EventCursor, EventStore } from "@timefold/storage";
 import type { FastifyInstance } from "fastify";
 import { decodeCursor, encodeCursor } from "./event-cursor.js";
 
@@ -11,10 +11,11 @@ export function registerEventsRoute(app: FastifyInstance, store: EventStore): vo
       return reply.code(400).send({ error: "invalid query", issues: query.error.issues });
     }
 
-    let before;
+    let before: EventCursor | undefined;
     if (query.data.cursor !== undefined) {
-      before = decodeCursor(query.data.cursor);
-      if (before === null) return reply.code(400).send({ error: "invalid cursor" });
+      const key = decodeCursor(query.data.cursor);
+      if (key === null) return reply.code(400).send({ error: "invalid cursor" });
+      before = { ts: key.position, id: key.id };
     }
 
     const events = store.listEvents({
@@ -26,7 +27,7 @@ export function registerEventsRoute(app: FastifyInstance, store: EventStore): vo
       events,
       nextCursor:
         last !== undefined && events.length === query.data.limit
-          ? encodeCursor({ ts: last.ts, id: last.id })
+          ? encodeCursor({ position: last.ts, id: last.id })
           : null,
     };
     return body;

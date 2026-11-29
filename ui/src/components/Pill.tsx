@@ -1,12 +1,19 @@
 import type { ReactNode } from "react";
+import type { AppTone } from "../app-identity";
 
-export type PillTone = "accent" | "success" | "danger" | "neutral";
+/** Status tones, plus one per app so a session's duration pill wears its app's colour. */
+export type PillTone = "accent" | "success" | "danger" | "neutral" | AppTone;
 
 const TONE: Record<PillTone, string> = {
   accent: "bg-accent-soft text-accent-ink",
   success: "bg-success-soft text-success-ink",
   danger: "bg-danger-soft text-danger-ink",
   neutral: "bg-page text-ink-secondary",
+  vscode: "bg-app-vscode-soft text-app-vscode-ink",
+  chrome: "bg-app-chrome-soft text-app-chrome-ink",
+  slack: "bg-app-slack-soft text-app-slack-ink",
+  word: "bg-app-word-soft text-app-word-ink",
+  other: "bg-app-other-soft text-app-other-ink",
 };
 
 /** A small rounded label: durations, counts, "Always on". */

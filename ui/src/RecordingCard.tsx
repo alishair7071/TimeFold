@@ -1,5 +1,5 @@
 import type { StatusResponse } from "@timefold/contracts";
-import { formatTime } from "./format-timestamp";
+import { formatTime } from "./local-time";
 import type { PollState } from "./use-polling";
 
 type Tone = "success" | "danger" | "neutral";

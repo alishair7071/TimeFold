@@ -8,6 +8,7 @@ const event = {
   ts: 1_764_345_600_123,
   pid: 4120,
   app: "Code.exe",
+  exe_path: "C:\\Program Files\\Microsoft VS Code\\Code.exe",
   title: "main.ts — TimeFold",
 };
 

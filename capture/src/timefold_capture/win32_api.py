@@ -19,16 +19,41 @@ from ctypes import wintypes
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+wtsapi32 = ctypes.WinDLL("wtsapi32", use_last_error=True)
 
 # --- constants -------------------------------------------------------------
 
 EVENT_SYSTEM_FOREGROUND = 0x0003
+EVENT_OBJECT_NAMECHANGE = 0x800C
+# NAMECHANGE fires for every accessible object (buttons, list items, tabs...).
+# Only (OBJID_WINDOW, CHILDID_SELF) means "the window's own title".
+OBJID_WINDOW = 0
+CHILDID_SELF = 0
 # Out-of-context: Windows delivers callbacks to *this* process through the
 # hooking thread's message queue, instead of injecting a DLL into every process.
 WINEVENT_OUTOFCONTEXT = 0x0000
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 WM_QUIT = 0x0012
 ERROR_ACCESS_DENIED = 5
+
+# Session (lock/unlock) notifications, via WTSRegisterSessionNotification.
+WM_WTSSESSION_CHANGE = 0x02B1
+NOTIFY_FOR_THIS_SESSION = 0
+WTS_SESSION_LOCK = 0x7
+WTS_SESSION_UNLOCK = 0x8
+
+# Power notifications, broadcast to every top-level window.
+WM_POWERBROADCAST = 0x0218
+PBT_APMSUSPEND = 0x4
+# Sent on every resume, including unattended ones (a scheduled wake). The
+# "user is here" variant, PBT_APMRESUMESUSPEND, is not sent for those.
+PBT_APMRESUMEAUTOMATIC = 0x12
+
+# WTSQuerySessionInformationW, to read the lock state at startup.
+WTS_CURRENT_SERVER_HANDLE = None
+WTS_CURRENT_SESSION = 0xFFFFFFFF
+WTS_SESSION_INFO_EX = 25  # WTS_INFO_CLASS.WTSSessionInfoEx
+WTS_SESSIONSTATE_LOCK = 0
 
 # --- types -----------------------------------------------------------------
 
@@ -47,6 +72,36 @@ WINEVENTPROC = ctypes.WINFUNCTYPE(
     wintypes.DWORD,
     wintypes.DWORD,
 )
+
+LRESULT = wintypes.LPARAM  # pointer-sized signed integer, as in the headers
+
+# LRESULT CALLBACK WindowProc(HWND, UINT, WPARAM, LPARAM)
+WNDPROC = ctypes.WINFUNCTYPE(
+    LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
+)
+
+# BOOL CALLBACK EnumChildProc(HWND, LPARAM)
+WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+
+class WNDCLASSW(ctypes.Structure):
+    _fields_ = [
+        ("style", wintypes.UINT),
+        ("lpfnWndProc", WNDPROC),
+        ("cbClsExtra", ctypes.c_int),
+        ("cbWndExtra", ctypes.c_int),
+        ("hInstance", wintypes.HINSTANCE),
+        ("hIcon", wintypes.HICON),
+        ("hCursor", wintypes.HANDLE),
+        ("hbrBackground", wintypes.HBRUSH),
+        ("lpszMenuName", wintypes.LPCWSTR),
+        ("lpszClassName", wintypes.LPCWSTR),
+    ]
+
+
+class LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
 
 # --- user32 ----------------------------------------------------------------
 
@@ -99,7 +154,83 @@ GetWindowThreadProcessId = user32.GetWindowThreadProcessId
 GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
 GetWindowThreadProcessId.restype = wintypes.DWORD
 
+RegisterClassW = user32.RegisterClassW
+RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASSW)]
+RegisterClassW.restype = wintypes.ATOM
+
+UnregisterClassW = user32.UnregisterClassW
+UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
+UnregisterClassW.restype = wintypes.BOOL
+
+CreateWindowExW = user32.CreateWindowExW
+CreateWindowExW.argtypes = [
+    wintypes.DWORD,  # dwExStyle
+    wintypes.LPCWSTR,  # lpClassName
+    wintypes.LPCWSTR,  # lpWindowName
+    wintypes.DWORD,  # dwStyle
+    ctypes.c_int,  # X
+    ctypes.c_int,  # Y
+    ctypes.c_int,  # nWidth
+    ctypes.c_int,  # nHeight
+    wintypes.HWND,  # hWndParent: NULL = top-level
+    wintypes.HMENU,
+    wintypes.HINSTANCE,
+    wintypes.LPVOID,
+]
+CreateWindowExW.restype = wintypes.HWND
+
+DestroyWindow = user32.DestroyWindow
+DestroyWindow.argtypes = [wintypes.HWND]
+DestroyWindow.restype = wintypes.BOOL
+
+DefWindowProcW = user32.DefWindowProcW
+DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+DefWindowProcW.restype = LRESULT
+
+EnumChildWindows = user32.EnumChildWindows
+EnumChildWindows.argtypes = [wintypes.HWND, WNDENUMPROC, wintypes.LPARAM]
+EnumChildWindows.restype = wintypes.BOOL
+
+GetLastInputInfo = user32.GetLastInputInfo
+GetLastInputInfo.argtypes = [ctypes.POINTER(LASTINPUTINFO)]
+GetLastInputInfo.restype = wintypes.BOOL
+
+# --- wtsapi32 --------------------------------------------------------------
+
+WTSRegisterSessionNotification = wtsapi32.WTSRegisterSessionNotification
+WTSRegisterSessionNotification.argtypes = [wintypes.HWND, wintypes.DWORD]
+WTSRegisterSessionNotification.restype = wintypes.BOOL
+
+WTSUnRegisterSessionNotification = wtsapi32.WTSUnRegisterSessionNotification
+WTSUnRegisterSessionNotification.argtypes = [wintypes.HWND]
+WTSUnRegisterSessionNotification.restype = wintypes.BOOL
+
+WTSQuerySessionInformationW = wtsapi32.WTSQuerySessionInformationW
+WTSQuerySessionInformationW.argtypes = [
+    wintypes.HANDLE,  # hServer
+    wintypes.DWORD,  # SessionId
+    ctypes.c_int,  # WTSInfoClass
+    ctypes.POINTER(ctypes.c_void_p),  # out: buffer, freed with WTSFreeMemory
+    ctypes.POINTER(wintypes.DWORD),  # out: bytes returned
+]
+WTSQuerySessionInformationW.restype = wintypes.BOOL
+
+WTSFreeMemory = wtsapi32.WTSFreeMemory
+WTSFreeMemory.argtypes = [ctypes.c_void_p]
+WTSFreeMemory.restype = None
+
 # --- kernel32 --------------------------------------------------------------
+
+GetModuleHandleW = kernel32.GetModuleHandleW
+GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+GetModuleHandleW.restype = wintypes.HMODULE
+
+# A 32-bit millisecond counter since boot. It wraps to 0 every 2**32 ms
+# (about 49.7 days); see idle_monitor.py for why that matters.
+GetTickCount = kernel32.GetTickCount
+GetTickCount.argtypes = []
+GetTickCount.restype = wintypes.DWORD
+
 
 GetCurrentThreadId = kernel32.GetCurrentThreadId
 GetCurrentThreadId.argtypes = []

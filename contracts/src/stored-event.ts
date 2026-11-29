@@ -1,13 +1,40 @@
 import { z } from "zod";
+import { CaptureStartedEvent, CaptureStoppedEvent } from "./core-events.js";
 import { FocusEvent } from "./focus-event.js";
+import {
+  IdleEndEvent,
+  IdleStartEvent,
+  SessionLockEvent,
+  SessionUnlockEvent,
+  SystemResumeEvent,
+  SystemSuspendEvent,
+} from "./presence-events.js";
+import { TitleChangeEvent } from "./title-change-event.js";
 
 /**
  * An event as it comes back out of storage and over the HTTP API.
  *
- * Same fields as the capture event, minus the wire-protocol version `v` (which
- * describes the capture stream, not the data), plus the row `id`.
+ * Capture's events lose the wire-protocol version `v` (it describes the stdout
+ * stream, not the data) and gain the row `id`. Core's own events gain the `id`.
+ *
+ * Phase 1 focus rows have no exe_path; they come back with `exe_path: null`,
+ * which the focus schema already allows, so old history stays valid.
  */
-const StoredFocusEvent = FocusEvent.omit({ v: true }).extend({ id: z.int().positive() });
+const id = z.int().positive();
+// Spelled out per type rather than through a generic helper: a helper typed
+// over "any object schema" would erase the field types for consumers.
+const noV = { v: true } as const;
 
-export const StoredEvent = z.discriminatedUnion("type", [StoredFocusEvent]);
+export const StoredEvent = z.discriminatedUnion("type", [
+  FocusEvent.omit(noV).extend({ id }),
+  TitleChangeEvent.omit(noV).extend({ id }),
+  IdleStartEvent.omit(noV).extend({ id }),
+  IdleEndEvent.omit(noV).extend({ id }),
+  SessionLockEvent.omit(noV).extend({ id }),
+  SessionUnlockEvent.omit(noV).extend({ id }),
+  SystemSuspendEvent.omit(noV).extend({ id }),
+  SystemResumeEvent.omit(noV).extend({ id }),
+  CaptureStartedEvent.extend({ id }),
+  CaptureStoppedEvent.extend({ id }),
+]);
 export type StoredEvent = z.infer<typeof StoredEvent>;

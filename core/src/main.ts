@@ -14,8 +14,10 @@ import { resolveCapturePath } from "./capture/resolve-capture-path.js";
 import { parseCoreConfig } from "./core-config.js";
 import { createCoreLogger } from "./core-logger.js";
 import { acquireDataDirLock } from "./data-dir-lock.js";
+import { EventBatcher } from "./event-batcher.js";
 import { writeHandshake } from "./handshake.js";
 import { createServer } from "./http/create-server.js";
+import { startRunHeartbeat } from "./run-heartbeat.js";
 import { installShutdown } from "./shutdown.js";
 
 /**
@@ -46,11 +48,19 @@ const lock = acquireDataDirLock(config.dataDir);
 const store = new SqliteEventStore(join(config.dataDir, "timefold.db"));
 logger.info({ migrations: store.migrationReport }, "database ready");
 
+// Before anything is captured: close out a previous run that died without a
+// clean stop, so its last session ends where it really ended.
+const run = store.startRun(Date.now());
+if (run.recovered.length > 0) {
+  logger.warn({ recovered: run.recovered }, "previous run did not stop cleanly; closed it");
+}
+
+const batcher = new EventBatcher({ store, logger });
 const supervisor = new CaptureSupervisor({
   capture: resolveCapturePath({ captureBin: config.captureBin, dataDir: config.dataDir }),
   logger,
   onEvent: (event) => {
-    store.insertEvent(event);
+    batcher.add(event);
   },
 });
 
@@ -79,11 +89,17 @@ const apiBaseUrl = `http://${apiHost}`;
 logger.info({ apiBaseUrl }, "API listening");
 
 supervisor.start();
+const stopHeartbeat = startRunHeartbeat(store, run.runId, logger);
 
+// Order matters: stopping capture writes capture_stopped into the batcher, the
+// flush writes it to disk, and only then is the run marked finished.
 installShutdown(
   [
     { name: "stop capture", run: () => supervisor.stop() },
+    { name: "stop heartbeat", run: stopHeartbeat },
+    { name: "flush events", run: () => batcher.close() },
     { name: "close server", run: () => server.close() },
+    { name: "finish run", run: () => store.finishRun(run.runId, Date.now()) },
     { name: "close database", run: () => store.close() },
     { name: "release lock", run: () => lock.release() },
   ],

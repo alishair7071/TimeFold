@@ -1,6 +1,18 @@
 # capture
 
-**Owns:** watching the foreground window. It prints one JSON line per application switch on stdout, and that is all it does.
+**Owns:** watching what you do at the machine: which window is in front, title changes, keyboard/mouse inactivity, lock/unlock and sleep/wake. It prints one JSON line per event on stdout, and that is all it does.
+
+## What it emits
+
+| Event | Source | Notes |
+|---|---|---|
+| `focus` | WinEvent hook, EVENT_SYSTEM_FOREGROUND | Also re-sent after idle_end, unlock and resume. UWP apps are resolved to their real process, not ApplicationFrameHost |
+| `title_change` | WinEvent hook, EVENT_OBJECT_NAMECHANGE | Front window only. Debounced: 750 ms quiet, at most 10 s ([title_debouncer.py](src/timefold_capture/title_debouncer.py)) |
+| `idle_start` / `idle_end` | GetLastInputInfo every 5 s, 60 s threshold | Timestamped at your last input ([idle_monitor.py](src/timefold_capture/idle_monitor.py)) |
+| `session_lock` / `session_unlock` | hidden window, WM_WTSSESSION_CHANGE | Also sent at startup if already locked |
+| `system_suspend` / `system_resume` | hidden window, WM_POWERBROADCAST | [system_events_window.py](src/timefold_capture/system_events_window.py) |
+
+Every source only puts a small signal on one queue ([raw_signals.py](src/timefold_capture/raw_signals.py)). One thread, [event_worker.py](src/timefold_capture/event_worker.py), turns signals into events, so stdout order is the order things happened.
 
 **May import:** the generated Python models in `contracts/py`. It never touches SQLite, HTTP, or Electron.
 
@@ -17,7 +29,7 @@ Switch between windows and watch events scroll by. Logs go to `C:\temp\tf\logs\c
 
 - **stdout is a protocol.** Only `event_writer.py` writes to it. `print()` is banned by ruff.
 - **stdin end-of-file means "your parent died".** That's how capture never outlives core ([parent_watchdog.py](src/timefold_capture/parent_watchdog.py)).
-- **The four Win32 pitfalls** (message pump, callback lifetime, never raise in the callback, lookups that fail) are explained where they occur in [foreground_hook.py](src/timefold_capture/foreground_hook.py) and [window_resolver.py](src/timefold_capture/window_resolver.py).
+- **The five Win32 pitfalls** (message pump, callback lifetime, never raise in a callback, lookups that fail, message-only windows missing broadcasts) are explained where they occur in [event_pump.py](src/timefold_capture/event_pump.py), [window_resolver.py](src/timefold_capture/window_resolver.py) and [system_events_window.py](src/timefold_capture/system_events_window.py).
 
 ## Checks
 

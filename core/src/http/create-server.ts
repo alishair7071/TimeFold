@@ -4,7 +4,9 @@ import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } 
 import type { Logger } from "pino";
 import { registerEventsRoute } from "./events-route.js";
 import { installRequestGuard, type RequestGuardOptions } from "./request-guard.js";
+import { registerSessionsRoute } from "./sessions-route.js";
 import { registerStatusRoute } from "./status-route.js";
+import { registerSummaryRoute } from "./summary-route.js";
 
 export interface ServerOptions extends RequestGuardOptions {
   store: EventStore;
@@ -18,12 +20,14 @@ export function createServer(options: ServerOptions): FastifyInstance {
   const httpLogger: FastifyBaseLogger = options.logger.child({ module: "http" });
   const app = Fastify({
     loggerInstance: httpLogger,
-    // The UI polls twice a second; per-request log lines would drown everything
+    // The UI polls every few seconds; per-request log lines would drown everything
     // else. Errors are still logged.
     logController: new LogController({ disableRequestLogging: true }),
   });
   installRequestGuard(app, options);
   registerEventsRoute(app, options.store);
   registerStatusRoute(app, options.status);
+  registerSummaryRoute(app, options.store);
+  registerSessionsRoute(app, options.store);
   return app;
 }

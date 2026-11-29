@@ -1,8 +1,14 @@
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
-import { Session, StoredEvent, type NewEvent, type SummaryResponse } from "@timefold/contracts";
+import {
+  StoredEvent,
+  type NewEvent,
+  type Session,
+  type SummaryResponse,
+} from "@timefold/contracts";
 import type {
   EventStore,
+  IntervalTotals,
   ListEventsOptions,
   ListSessionsOptions,
   RunStart,
@@ -10,11 +16,10 @@ import type {
 } from "./event-store.js";
 import { applyMigrations, loadMigrations, type MigrationReport } from "./migration-runner.js";
 import {
-  APP_TOTALS_SQL,
-  LIST_SESSIONS_SQL,
-  LONGEST_SESSION_SQL,
-  LOOKBACK_MS,
-  SESSION_TOTALS_SQL,
+  ROLLUP_SQL,
+  SESSIONS_AFTER_SQL,
+  SESSIONS_BEFORE_SQL,
+  SUMMARY_SQL,
 } from "./session-queries.js";
 
 /**
@@ -49,12 +54,29 @@ interface SessionRow {
   title: string;
   start: number;
   end: number;
+  started_at: number;
+  ended_at: number | null;
 }
 
-interface RangeParams {
-  from: number;
-  to: number;
-  lookback: number;
+/** SUMMARY_SQL returns three kinds of row; each fills the columns it needs. */
+type SummaryRow =
+  | { kind: "total"; ms: number | null; n: number | null }
+  | { kind: "app"; ms: number; n: number; app: string | null }
+  | ({ kind: "longest" } & SessionRow);
+
+interface RollupRow {
+  i: number;
+  app: string | null;
+  ms: number;
+  n: number;
+}
+
+interface ListSessionsParams extends TimeRange {
+  limit: number;
+  anyApp: 0 | 1;
+  app: string | null;
+  cursorTs: number;
+  cursorId: number;
 }
 
 interface OpenRunRow {
@@ -69,19 +91,11 @@ export class SqliteEventStore implements EventStore {
   readonly #insertBatch: (events: readonly NewEvent[]) => void;
   readonly #listNewest: Database.Statement<[number], EventRow>;
   readonly #listBefore: Database.Statement<[number, number, number], EventRow>;
-  readonly #sessionTotals: Database.Statement<
-    [RangeParams],
-    { active_ms: number; switch_count: number }
-  >;
-  readonly #appTotals: Database.Statement<
-    [RangeParams],
-    { app: string | null; active_ms: number; session_count: number }
-  >;
-  readonly #longest: Database.Statement<[RangeParams], SessionRow>;
-  readonly #listSessions: Database.Statement<
-    [RangeParams & { limit: number; cursorStart: number; cursorId: number }],
-    SessionRow
-  >;
+  readonly #summary: Database.Statement<[TimeRange], SummaryRow>;
+  readonly #sessionsBefore: Database.Statement<[ListSessionsParams], SessionRow>;
+  readonly #sessionsAfter: Database.Statement<[ListSessionsParams], SessionRow>;
+  readonly #rollup: Database.Statement<[TimeRange & { boundaries: string }], RollupRow>;
+  readonly #latestExePath: Database.Statement<[string], { exe_path: string }>;
   readonly #startRun: (now: number) => RunStart;
   readonly #markAlive: Database.Statement<[{ runId: number; now: number }]>;
   readonly #finishRun: Database.Statement<[{ runId: number; now: number }]>;
@@ -123,10 +137,13 @@ export class SqliteEventStore implements EventStore {
       `SELECT ${columns} FROM events WHERE (ts, id) < (?, ?) ORDER BY ts DESC, id DESC LIMIT ?`,
     );
 
-    this.#sessionTotals = this.#db.prepare(SESSION_TOTALS_SQL);
-    this.#appTotals = this.#db.prepare(APP_TOTALS_SQL);
-    this.#longest = this.#db.prepare(LONGEST_SESSION_SQL);
-    this.#listSessions = this.#db.prepare(LIST_SESSIONS_SQL);
+    this.#summary = this.#db.prepare(SUMMARY_SQL);
+    this.#sessionsBefore = this.#db.prepare(SESSIONS_BEFORE_SQL);
+    this.#sessionsAfter = this.#db.prepare(SESSIONS_AFTER_SQL);
+    this.#rollup = this.#db.prepare(ROLLUP_SQL);
+    this.#latestExePath = this.#db.prepare(
+      "SELECT exe_path FROM events WHERE app = ? AND exe_path IS NOT NULL ORDER BY ts DESC LIMIT 1",
+    );
 
     // A dead run's last sign of life is the later of its last heartbeat and its
     // newest stored event. Events are flushed every 2 s but the heartbeat only
@@ -176,38 +193,79 @@ export class SqliteEventStore implements EventStore {
     return rows.map(toStoredEvent);
   }
 
-  summarize(range: TimeRange): SummaryResponse {
-    const params = { from: range.from, to: range.to, lookback: LOOKBACK_MS };
-    const totals = this.#sessionTotals.get(params) ?? { active_ms: 0, switch_count: 0 };
-    const apps = this.#appTotals.all(params).map((row) => ({
-      app: row.app,
-      activeMs: row.active_ms,
-      sessionCount: row.session_count,
-    }));
-    const longest = this.#longest.get(params);
-    return {
-      from: range.from,
-      to: range.to,
-      activeMs: totals.active_ms,
-      appCount: apps.length,
-      switchCount: totals.switch_count,
-      apps,
-      longestSession: longest === undefined ? null : toSession(longest),
+  summarize({ from, to }: TimeRange): SummaryResponse {
+    const summary: SummaryResponse = {
+      from,
+      to,
+      activeMs: 0,
+      appCount: 0,
+      switchCount: 0,
+      apps: [],
+      longestSession: null,
     };
+    for (const row of this.#summary.all({ from, to })) {
+      switch (row.kind) {
+        case "total":
+          // SUM over no sessions is NULL.
+          summary.activeMs = row.ms ?? 0;
+          summary.switchCount = row.n ?? 0;
+          break;
+        case "app":
+          summary.apps.push({ app: row.app, activeMs: row.ms, sessionCount: row.n });
+          break;
+        case "longest":
+          summary.longestSession = toSession(row);
+          break;
+      }
+    }
+    summary.appCount = summary.apps.length;
+    return summary;
   }
 
-  listSessions({ from, to, limit, before }: ListSessionsOptions): Session[] {
-    return this.#listSessions
-      .all({
-        from,
-        to,
-        lookback: LOOKBACK_MS,
-        limit,
-        // No cursor: start above every real session so the first page is the newest.
-        cursorStart: before?.start ?? Number.MAX_SAFE_INTEGER,
-        cursorId: before?.id ?? Number.MAX_SAFE_INTEGER,
-      })
-      .map(toSession);
+  listSessions(options: ListSessionsOptions): Session[] {
+    const { from, to, limit, app, before, after } = options;
+    const filter = {
+      from,
+      to,
+      limit,
+      anyApp: app === undefined ? 1 : 0,
+      app: app ?? null,
+    } as const;
+    const rows =
+      after === undefined
+        ? this.#sessionsBefore.all({
+            ...filter,
+            // No cursor: start above every real session so the first page is the newest.
+            cursorTs: before?.startedAt ?? Number.MAX_SAFE_INTEGER,
+            cursorId: before?.id ?? Number.MAX_SAFE_INTEGER,
+          })
+        : this.#sessionsAfter.all({ ...filter, cursorTs: after.startedAt, cursorId: after.id });
+    return rows.map(toSession);
+  }
+
+  rollup(boundaries: readonly number[]): IntervalTotals[] {
+    const from = boundaries[0];
+    const to = boundaries.at(-1);
+    if (from === undefined || to === undefined || boundaries.length < 2) return [];
+
+    const intervals = boundaries.slice(1).map((end, i): IntervalTotals => ({
+      from: boundaries[i] ?? end,
+      to: end,
+      sessionCount: 0,
+      apps: [],
+    }));
+    for (const row of this.#rollup.all({ from, to, boundaries: JSON.stringify(boundaries) })) {
+      const interval = intervals[row.i];
+      if (interval === undefined)
+        throw new Error(`rollup row for unknown interval ${String(row.i)}`);
+      interval.apps.push({ app: row.app, activeMs: row.ms });
+      interval.sessionCount += row.n;
+    }
+    return intervals;
+  }
+
+  latestExePath(app: string): string | null {
+    return this.#latestExePath.get(app)?.exe_path ?? null;
   }
 
   startRun(now: number): RunStart {
@@ -274,5 +332,15 @@ function toStoredEvent(row: EventRow): StoredEvent {
 }
 
 function toSession(row: SessionRow): Session {
-  return Session.parse({ ...row, durationMs: row.end - row.start });
+  const { id, app, title, start, end } = row;
+  return {
+    id,
+    app,
+    title,
+    start,
+    end,
+    durationMs: end - start,
+    startedAt: row.started_at,
+    endedAt: row.ended_at,
+  };
 }

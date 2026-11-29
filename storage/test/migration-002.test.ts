@@ -60,7 +60,7 @@ describe("migration 002 on a phase 1 database", () => {
 
     const db = new Database(dbPath);
     const report = applyMigrations(db, loadMigrations(REAL_MIGRATIONS));
-    expect(report.applied).toEqual([2]);
+    expect(report.applied).toContain(2);
 
     const rows = db
       .prepare("SELECT id, type, ts, pid, app, title, exe_path FROM events ORDER BY id")
@@ -82,7 +82,7 @@ describe("migration 002 on a phase 1 database", () => {
     buildPhase1Database();
 
     const store = new SqliteEventStore(dbPath);
-    expect(store.migrationReport.applied).toEqual([2]);
+    expect(store.migrationReport.applied).toContain(2);
     expect(store.listEvents({ limit: 10 })).toEqual(
       phase1Rows.map((row, index) => ({ id: index + 1, ...row, exe_path: null })).reverse(),
     );

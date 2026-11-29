@@ -1,4 +1,4 @@
-import type { NewEvent } from "@timefold/contracts";
+import type { NewEvent, StreamChanged } from "@timefold/contracts";
 import type { EventStore } from "@timefold/storage";
 import type { Logger } from "pino";
 
@@ -7,21 +7,26 @@ export interface EventBatcherOptions {
   logger: Logger;
   /** Flush as soon as this many events are waiting. */
   maxEvents?: number;
-  /** Flush at most this long after the first waiting event arrived. */
-  maxDelayMs?: number;
+  /** Flush at most this long after the first waiting event arrived. Asked per batch. */
+  maxDelayMs?: () => number;
+  /** Called after each batch that was stored, with the range of its timestamps. */
+  onStored?: (change: StreamChanged) => void;
 }
 
 const DEFAULT_MAX_EVENTS = 500;
-const DEFAULT_MAX_DELAY_MS = 2_000;
+export const DEFAULT_MAX_DELAY_MS = 2_000;
+/** While the UI is listening, so a switch shows up well within 2 s. */
+export const LIVE_MAX_DELAY_MS = 500;
 
 /**
  * Buffers events and writes them in batches: one transaction per batch instead
  * of one per event.
  *
- * Flushes at 500 events or 2 s after the first waiting event, whichever comes
- * first, and on close(). The cost: a hard kill (Task Manager, power cut) loses
- * whatever is still waiting, at most 2 s worth. The database itself is never
- * damaged, because a batch commits completely or not at all.
+ * Flushes at 500 events or 2 s after the first waiting event (500 ms while the
+ * UI is listening), whichever comes first, and on close(). The cost: a hard
+ * kill (Task Manager, power cut) loses whatever is still waiting, at most 2 s
+ * worth. The database itself is never damaged, because a batch commits
+ * completely or not at all.
  *
  * A failed batch is retried once, straight away (the usual cause is an external
  * SQLite client holding the write lock past busy_timeout). If the retry fails
@@ -32,7 +37,8 @@ export class EventBatcher {
   readonly #store: Pick<EventStore, "insertBatch">;
   readonly #log: Logger;
   readonly #maxEvents: number;
-  readonly #maxDelayMs: number;
+  readonly #maxDelayMs: () => number;
+  readonly #onStored: (change: StreamChanged) => void;
   #pending: NewEvent[] = [];
   #timer: NodeJS.Timeout | null = null;
 
@@ -40,7 +46,8 @@ export class EventBatcher {
     this.#store = options.store;
     this.#log = options.logger.child({ module: "event-batcher" });
     this.#maxEvents = options.maxEvents ?? DEFAULT_MAX_EVENTS;
-    this.#maxDelayMs = options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
+    this.#maxDelayMs = options.maxDelayMs ?? (() => DEFAULT_MAX_DELAY_MS);
+    this.#onStored = options.onStored ?? (() => undefined);
   }
 
   add(event: NewEvent): void {
@@ -50,7 +57,7 @@ export class EventBatcher {
     } else {
       this.#timer ??= setTimeout(() => {
         this.flush();
-      }, this.#maxDelayMs);
+      }, this.#maxDelayMs());
     }
   }
 
@@ -64,20 +71,27 @@ export class EventBatcher {
     if (batch.length === 0) return;
     this.#pending = [];
 
+    if (this.#write(batch)) this.#onStored(timeRange(batch));
+  }
+
+  /** False if the batch was lost. Kept apart so onStored is never inside a try. */
+  #write(batch: readonly NewEvent[]): boolean {
     try {
       this.#store.insertBatch(batch);
-      return;
+      return true;
     } catch (error) {
       this.#log.warn({ err: error, size: batch.length }, "batch write failed; retrying once");
     }
     try {
       this.#store.insertBatch(batch);
       this.#log.info({ size: batch.length }, "batch write succeeded on retry");
+      return true;
     } catch (error) {
       this.#log.error(
-        { err: error, size: batch.length, firstTs: batch[0]?.ts, lastTs: batch.at(-1)?.ts },
+        { err: error, size: batch.length, ...timeRange(batch) },
         "batch write failed twice; these events are lost",
       );
+      return false;
     }
   }
 
@@ -85,4 +99,15 @@ export class EventBatcher {
   close(): void {
     this.flush();
   }
+}
+
+/** Earliest and latest timestamp. Not first and last: some events are backdated. */
+function timeRange(batch: readonly NewEvent[]): StreamChanged {
+  let from = Number.MAX_SAFE_INTEGER;
+  let to = 0;
+  for (const { ts } of batch) {
+    from = Math.min(from, ts);
+    to = Math.max(to, ts);
+  }
+  return { from, to };
 }

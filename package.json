@@ -9,6 +9,8 @@
   "scripts": {
     "py:setup": "tsx scripts/setup-python.ts",
     "dev": "tsx scripts/dev.ts",
+    "dev:perf": "tsx scripts/dev.ts --perf",
+    "seed:perf": "tsx scripts/seed-perf-db.ts",
     "dev:shell": "tsx scripts/dev-shell.ts",
     "build": "tsx scripts/build.ts",
     "test": "vitest run && pnpm run test:py",

@@ -1,19 +1,20 @@
 # ui
 
-**Owns:** what you see. In phase 2:
+**Owns:** what you see. In phase 3:
 
-- **Home**: active time (vs the same time yesterday), apps used and window switches, longest focus, recent sessions, top apps. Refreshes every 10 s.
+- **Home**: active time (vs the same time yesterday), apps used and window switches, longest focus, activity by hour, recent sessions, top apps. Refreshes every 10 s.
+- **Timeline**: one whole local day (00:00 to 24:00), one lane per app, a playhead, the sessions list and a detail panel. Blocks are merged for display only ([timeline-layout.ts](src/timeline-layout.ts)); the list and playhead use the real sessions. Keys: ← → sessions, Shift+← → days, T for today. Today updates live from core's change stream ([read-stream.ts](src/read-stream.ts)).
 - **Event log** (under "Debug" in the sidebar): every raw event, including idle, lock and restart markers. Useful for checking why a duration came out as it did.
 - A recording-status card in the sidebar.
 
-"Today" is computed here, local midnight to now ([local-time.ts](src/local-time.ts)), and sent to core as UTC. Cards from the design that need later phases (Moments saved, Activity by hour, Recent moments, search) are left out, not faked.
+"Today" is computed here, local midnight to now ([local-time.ts](src/local-time.ts)), and sent to core as UTC. Cards from the design that need later phases (Moments saved, Recent moments, search, Week views) are left out, not faked.
 
 ## Design system
 
 - **Tokens** live in [src/index.css](src/index.css) as a Tailwind `@theme`: colours, radii, shadow and type scale from the design reference. Tailwind's default palette is switched off, so only token colours exist (`bg-accent-soft`, `text-ink-secondary`, `bg-app-vscode-soft`).
-- **Shared components** live in [src/components/](src/components/): `Card`, `StatCard`, `AppTile`, `Toggle`, `Pill`, `SegmentedControl`, `NavItem`. `Toggle` and `SegmentedControl` are built but not used yet: they are for the Settings page in a later phase.
+- **Shared components** live in [src/components/](src/components/): `Card`, `StatCard`, `AppTile`, `Toggle`, `Pill`, `SegmentedControl`, `NavItem`. `Toggle` is built but not used yet: it is for the Settings page in a later phase.
 - **Font:** Plus Jakarta Sans from `@fontsource`, bundled into `dist/`. Icons come from `lucide-react` at 18px, stroke 2.
-- **App names and colours** come from [src/app-identity.ts](src/app-identity.ts). VS Code, Chrome, Slack and Word have their own colours. Other apps show their exe name in grey.
+- **App names and colours** come from [src/app-identity.ts](src/app-identity.ts). VS Code, Chrome, Slack and Word have their own colours; other apps are grey. **Logos** are each program's own icon, fetched from core ([app-icon-cache.ts](src/app-icon-cache.ts)), with initials where there is none.
 
 **May import:** `contracts` (types and response validation). All data comes from core over HTTP. It never touches the database or the filesystem.
 
@@ -33,3 +34,7 @@ From the repo root, `pnpm dev`, then open http://127.0.0.1:5173. The Vite server
 ## Build
 
 `pnpm --filter @timefold/ui build` writes `dist/`. The shell serves it at `app://timefold/`.
+
+## Performance testing
+
+`pnpm seed:perf` creates a 50,000-event day (yesterday) and 59 ordinary days in `%APPDATA%\TimeFold-perf`, and `pnpm dev:perf` opens it. The script refuses to touch TimeFold's real data. Run it instead of `pnpm dev`, not next to it.

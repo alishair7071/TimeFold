@@ -1,0 +1,73 @@
+import type { IntervalTotals } from "@timefold/storage";
+import { describe, expect, it } from "vitest";
+import { RollupService } from "../src/rollup-service.js";
+
+/** Gives every interval one app active for its whole length, and records each query. */
+function recordingStore() {
+  const queries: number[][] = [];
+  return {
+    queries,
+    rollup(boundaries: readonly number[]): IntervalTotals[] {
+      queries.push([...boundaries]);
+      return boundaries.slice(1).map((to, i) => {
+        const from = boundaries[i] ?? to;
+        const apps = to > from ? [{ app: "Code.exe", activeMs: to - from }] : [];
+        return { from, to, sessionCount: apps.length, apps };
+      });
+    },
+  };
+}
+
+describe("RollupService cache", () => {
+  it("queries past intervals once, and only the missing ones after that", () => {
+    const store = recordingStore();
+    const service = new RollupService(store);
+    service.rollup([100, 200, 300], 1_000);
+    service.rollup([0, 100, 200, 300, 400], 1_000);
+    expect(store.queries).toEqual([
+      [100, 200, 300],
+      [0, 100],
+      [300, 400],
+    ]);
+  });
+
+  it("never caches an interval that isn't over, and never counts the future", () => {
+    const store = recordingStore();
+    const service = new RollupService(store);
+    const first = service.rollup([0, 100, 200, 300], 150);
+    expect(first.intervals.map((i) => [i.from, i.to, i.activeMs])).toEqual([
+      [0, 100, 100],
+      [100, 200, 50],
+      [200, 300, 0],
+    ]);
+    const later = service.rollup([0, 100, 200, 300], 180);
+    expect(later.intervals.map((i) => i.activeMs)).toEqual([100, 80, 0]);
+    expect(store.queries[1]).toEqual([100, 180, 180]);
+  });
+
+  it("forgets intervals ending after a late event, and keeps earlier ones", () => {
+    const store = recordingStore();
+    const service = new RollupService(store);
+    service.rollup([0, 100, 200, 300], 1_000);
+    // A backdated idle_start at 150: the first interval can't be affected.
+    service.invalidateFrom(150);
+    service.rollup([0, 100, 200, 300], 1_000);
+    expect(store.queries[1]).toEqual([100, 200, 300]);
+  });
+});
+
+describe("RollupService top apps", () => {
+  it("picks six apps over the whole request and adds the rest up as other", () => {
+    const apps = [70, 60, 50, 40, 30, 20, 10].map((activeMs, i) => ({
+      app: `app${String(i)}.exe`,
+      activeMs,
+    }));
+    const service = new RollupService({
+      rollup: ([from = 0, to = 0]) => [{ from, to, sessionCount: 7, apps }],
+    });
+    const { topApps, intervals } = service.rollup([0, 1_000], 5_000);
+    expect(topApps).toEqual([0, 1, 2, 3, 4, 5].map((i) => `app${String(i)}.exe`));
+    expect(intervals[0]).toMatchObject({ activeMs: 280, otherMs: 10, sessionCount: 7 });
+    expect(intervals[0]?.apps).toHaveLength(6);
+  });
+});

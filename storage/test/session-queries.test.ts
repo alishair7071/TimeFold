@@ -119,6 +119,8 @@ describe("summarize", () => {
       start: at(80),
       end: at(90),
       durationMs: 10 * MIN,
+      startedAt: at(80),
+      endedAt: at(90),
     });
   });
 
@@ -150,6 +152,28 @@ describe("summarize", () => {
     expect(store.summarize({ from: at(14), to: at(19) }).activeMs).toBe(0);
   });
 
+  it("remembers a pause that opened days before the range", () => {
+    const friday = at(0);
+    const sunday = friday + 42 * 60 * MIN;
+    const monday = friday + 63 * 60 * MIN;
+    store.insertBatch([
+      focus(friday - 60 * MIN, "Code.exe"),
+      mark(friday, "idle_start"),
+      focus(sunday, "updater.exe"), // a popup takes focus while nobody is there
+      mark(monday, "idle_end"),
+      focus(monday, "Code.exe"),
+    ]);
+    expect(store.summarize({ from: sunday - 12 * 60 * MIN, to: monday }).activeMs).toBe(0);
+    // Also when the popup itself is the last focus before the range.
+    expect(store.summarize({ from: sunday + MIN, to: monday }).activeMs).toBe(0);
+  });
+
+  it("finds a session that started more than a day before the range", () => {
+    store.insertBatch([focus(at(0), "Code.exe")]);
+    const from = at(0) + 30 * 60 * MIN;
+    expect(store.summarize({ from, to: from + MIN }).activeMs).toBe(MIN);
+  });
+
   it("is empty for a range with no events", () => {
     expect(store.summarize({ from: at(0), to: at(60) })).toEqual({
       from: at(0),
@@ -179,7 +203,7 @@ describe("listSessions", () => {
     const second = store.listSessions({
       ...range,
       limit: 10,
-      before: { start: last.start, id: last.id },
+      before: { startedAt: last.startedAt, id: last.id },
     });
     expect(second.map((s) => [s.app, s.start, s.durationMs])).toEqual([
       ["chrome.exe", at(45, 1), 4 * MIN + 59 * SEC],
@@ -226,6 +250,18 @@ describe("runs", () => {
   });
 });
 
+describe("latestExePath", () => {
+  it("is where the app was last seen, skipping events without a path", () => {
+    store.insertBatch([
+      { ...focus(at(0), "a.exe"), exe_path: "C:\\old\\a.exe" } as NewEvent,
+      { ...focus(at(1), "a.exe"), exe_path: "C:\\new\\a.exe" } as NewEvent,
+      { ...focus(at(2), "a.exe"), exe_path: null } as NewEvent,
+    ]);
+    expect(store.latestExePath("a.exe")).toBe("C:\\new\\a.exe");
+    expect(store.latestExePath("unknown.exe")).toBeNull();
+  });
+});
+
 describe("insertBatch", () => {
   it("writes all of a batch or none of it", () => {
     const broken = { ...focus(at(1), "Code.exe"), ts: "not a number" } as unknown as NewEvent;
@@ -233,5 +269,207 @@ describe("insertBatch", () => {
       store.insertBatch([focus(at(0), "Code.exe"), broken]);
     }).toThrow();
     expect(store.listEvents({ limit: 10 })).toEqual([]);
+  });
+});
+
+describe("session times and filters", () => {
+  // T0 is 09:00, so this is the 10:00 boundary.
+  const hour = at(60);
+
+  it("splits a session crossing a boundary, and keeps its real times on both sides", () => {
+    store.insertBatch([focus(hour - 10 * MIN, "Code.exe"), mark(hour + 10 * MIN, "session_lock")]);
+    const before = store.listSessions({ from: at(0), to: hour, limit: 10 });
+    const after = store.listSessions({ from: hour, to: at(120), limit: 10 });
+    const real = { startedAt: hour - 10 * MIN, endedAt: hour + 10 * MIN, durationMs: 10 * MIN };
+    expect(before).toMatchObject([{ start: hour - 10 * MIN, end: hour, ...real }]);
+    expect(after).toMatchObject([{ start: hour, end: hour + 10 * MIN, ...real }]);
+  });
+
+  it("an unfinished session has no endedAt", () => {
+    store.insertBatch([focus(at(0), "Code.exe")]);
+    expect(store.listSessions({ from: at(0), to: at(5), limit: 1 })).toMatchObject([
+      { end: at(5), endedAt: null },
+    ]);
+  });
+
+  it("filters by app without stretching sessions over other apps", () => {
+    store.insertBatch([
+      focus(at(0), "Code.exe"),
+      focus(at(1), "chrome.exe"),
+      focus(at(5), "Code.exe"),
+      mark(at(6), "session_lock"),
+    ]);
+    const code = store.listSessions({ from: at(0), to: at(10), limit: 10, app: "Code.exe" });
+    expect(code.map((s) => [s.start, s.durationMs])).toEqual([
+      [at(5), MIN],
+      [at(0), MIN],
+    ]);
+  });
+
+  it("steps forwards with `after`, oldest first", () => {
+    store.insertBatch(morning);
+    const range = { from: at(0), to: at(100) };
+    const first = store.listSessions({ ...range, limit: 2, after: { startedAt: at(0), id: 0 } });
+    expect(first.map((s) => s.start)).toEqual([at(0), at(10)]);
+    const last = first[1];
+    if (last === undefined) throw new Error("expected a session");
+    const next = store.listSessions({ ...range, limit: 1, after: last });
+    expect(next.map((s) => s.start)).toEqual([at(20)]);
+  });
+});
+
+describe("rollup", () => {
+  it("adds up to the summary for the same range", () => {
+    store.insertBatch(morning);
+    const boundaries = [at(0), at(7), at(22), at(45), at(80), at(100)];
+    const intervals = store.rollup(boundaries);
+    const summary = store.summarize({ from: at(0), to: at(100) });
+    const total = intervals.flatMap((i) => i.apps).reduce((sum, a) => sum + a.activeMs, 0);
+    expect(total).toBe(summary.activeMs);
+  });
+
+  it("splits a session crossing an hour boundary by exact overlap", () => {
+    store.insertBatch([focus(at(50), "Code.exe"), mark(at(75), "session_lock")]);
+    expect(store.rollup([at(0), at(60), at(120)])).toEqual([
+      { from: at(0), to: at(60), sessionCount: 1, apps: [{ app: "Code.exe", activeMs: 10 * MIN }] },
+      {
+        from: at(60),
+        to: at(120),
+        sessionCount: 1,
+        apps: [{ app: "Code.exe", activeMs: 15 * MIN }],
+      },
+    ]);
+  });
+
+  it("splits a session crossing midnight between the two days", () => {
+    const midnight = Date.UTC(2026, 10, 28);
+    const day = 24 * 60 * MIN;
+    store.insertBatch([
+      focus(midnight - 40 * MIN, "Code.exe"),
+      mark(midnight + 25 * MIN, "idle_start"),
+    ]);
+    const days = store.rollup([midnight - day, midnight, midnight + day]);
+    expect(days.map((d) => d.apps)).toEqual([
+      [{ app: "Code.exe", activeMs: 40 * MIN }],
+      [{ app: "Code.exe", activeMs: 25 * MIN }],
+    ]);
+  });
+
+  it("returns an entry for every interval, also empty ones", () => {
+    expect(store.rollup([at(0), at(60)])).toEqual([
+      { from: at(0), to: at(60), sessionCount: 0, apps: [] },
+    ]);
+  });
+});
+
+/*
+ * A second, deliberately naive implementation, replaying every event from the
+ * beginning. Too slow to ship, but obviously right, so random logs can check
+ * the SQL against it, including odd sequences such as an unlock with no lock.
+ */
+function replay(events: readonly NewEvent[], from: number, to: number) {
+  const sorted = [...events].sort((a, b) => a.ts - b.ts);
+  const paused = { idle: false, lock: false, sleep: false };
+  const found: [app: string | null, start: number, end: number][] = [];
+  let open: { app: string | null; ts: number } | null = null;
+  const close = (ts: number): void => {
+    if (open !== null) {
+      const start = Math.max(open.ts, from);
+      const end = Math.min(ts, to);
+      if (end > start) found.push([open.app, start, end]);
+    }
+    open = null;
+  };
+  for (const event of sorted) {
+    switch (event.type) {
+      case "focus":
+        close(event.ts);
+        if (!paused.idle && !paused.lock && !paused.sleep) open = { app: event.app, ts: event.ts };
+        break;
+      case "idle_start":
+        close(event.ts);
+        paused.idle = true;
+        break;
+      case "session_lock":
+        close(event.ts);
+        paused.lock = true;
+        break;
+      case "system_suspend":
+        close(event.ts);
+        paused.sleep = true;
+        break;
+      case "idle_end":
+        paused.idle = false;
+        break;
+      case "session_unlock":
+        paused.lock = false;
+        break;
+      case "system_resume":
+        paused.sleep = false;
+        break;
+      case "capture_started":
+        close(event.ts);
+        paused.idle = paused.lock = paused.sleep = false;
+        break;
+      case "capture_stopped":
+        close(event.ts);
+        break;
+      case "title_change":
+        break;
+    }
+  }
+  close(Number.MAX_SAFE_INTEGER);
+  return found;
+}
+
+describe("against a naive replay of random logs", () => {
+  it("gives the same sessions for any range, however long the pauses", () => {
+    let seed = 20_261_129;
+    const random = (): number => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed / 2_147_483_648;
+    };
+    const pick = <T>(items: readonly [T, ...T[]]): T =>
+      items[Math.floor(random() * items.length)] ?? items[0];
+
+    for (let log = 0; log < 12; log += 1) {
+      const path = join(dir, `random-${String(log)}.db`);
+      const randomStore = new SqliteEventStore(path);
+      const events: NewEvent[] = [];
+      let ts = T0;
+      for (let i = 0; i < 120; i += 1) {
+        // Mostly minutes apart, sometimes days: the case a fixed lookback misses.
+        ts += 1 + Math.floor(random() * (random() < 0.1 ? 3 * 24 * 60 * MIN : 10 * MIN));
+        const kind = pick(["focus", "focus", "focus", "focus", "mark", "mark", "run"]);
+        if (kind === "focus") events.push(focus(ts, pick(["a.exe", "b.exe", "c.exe"])));
+        else if (kind === "run")
+          events.push({ type: pick(["capture_started", "capture_stopped"]), ts, pid: 7 });
+        else
+          events.push(
+            mark(
+              ts,
+              pick([
+                "idle_start",
+                "idle_end",
+                "session_lock",
+                "session_unlock",
+                "system_suspend",
+                "system_resume",
+              ]),
+            ),
+          );
+      }
+      // Inserted out of order, as backdated events are.
+      randomStore.insertBatch([...events].reverse());
+      for (let q = 0; q < 25; q += 1) {
+        const from = T0 + Math.floor(random() * (ts - T0));
+        const to = from + 1 + Math.floor(random() * 2 * 24 * 60 * MIN);
+        const actual = randomStore
+          .listSessions({ from, to, limit: 1_000, after: { startedAt: 0, id: 0 } })
+          .map((s) => [s.app, s.start, s.end]);
+        expect(actual).toEqual(replay(events, from, to));
+      }
+      randomStore.close();
+    }
   });
 });

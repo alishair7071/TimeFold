@@ -9,14 +9,18 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { SqliteEventStore } from "@timefold/storage";
+import { ChangeFeed } from "./change-feed.js";
+import { AppIcons } from "./app-icons.js";
 import { CaptureSupervisor } from "./capture/capture-supervisor.js";
 import { resolveCapturePath } from "./capture/resolve-capture-path.js";
 import { parseCoreConfig } from "./core-config.js";
 import { createCoreLogger } from "./core-logger.js";
 import { acquireDataDirLock } from "./data-dir-lock.js";
-import { EventBatcher } from "./event-batcher.js";
+import { DEFAULT_MAX_DELAY_MS, EventBatcher, LIVE_MAX_DELAY_MS } from "./event-batcher.js";
 import { writeHandshake } from "./handshake.js";
+import { ChangeStreams } from "./http/change-streams.js";
 import { createServer } from "./http/create-server.js";
+import { RollupService } from "./rollup-service.js";
 import { startRunHeartbeat } from "./run-heartbeat.js";
 import { installShutdown } from "./shutdown.js";
 
@@ -55,9 +59,26 @@ if (run.recovered.length > 0) {
   logger.warn({ recovered: run.recovered }, "previous run did not stop cleanly; closed it");
 }
 
-const batcher = new EventBatcher({ store, logger });
+const rollups = new RollupService(store);
+const feed = new ChangeFeed();
+const streams = new ChangeStreams(feed, logger);
+// First subscriber, so the cache is right before any UI hears of the change.
+feed.subscribe(({ from }) => rollups.invalidateFrom(from));
+
+const captureProgram = resolveCapturePath(config.captureBin);
+const icons = new AppIcons({ store, program: captureProgram, dataDir: config.dataDir, logger });
+
+const batcher = new EventBatcher({
+  store,
+  logger,
+  maxDelayMs: () => (streams.hasClients ? LIVE_MAX_DELAY_MS : DEFAULT_MAX_DELAY_MS),
+  onStored: (change) => feed.publish(change),
+});
 const supervisor = new CaptureSupervisor({
-  capture: resolveCapturePath({ captureBin: config.captureBin, dataDir: config.dataDir }),
+  capture: {
+    command: captureProgram.command,
+    args: [...captureProgram.args, "--config-dir", config.dataDir],
+  },
   logger,
   onEvent: (event) => {
     batcher.add(event);
@@ -73,6 +94,9 @@ const server = createServer({
   expectedHost: () => apiHost,
   allowedOrigins: config.allowedOrigins,
   store,
+  rollups,
+  icons,
+  streams,
   status: () => supervisor.status(),
   logger,
 });
@@ -98,6 +122,8 @@ installShutdown(
     { name: "stop capture", run: () => supervisor.stop() },
     { name: "stop heartbeat", run: stopHeartbeat },
     { name: "flush events", run: () => batcher.close() },
+    // server.close() waits for open responses, and streams never end by themselves.
+    { name: "end streams", run: () => streams.closeAll() },
     { name: "close server", run: () => server.close() },
     { name: "finish run", run: () => store.finishRun(run.runId, Date.now()) },
     { name: "close database", run: () => store.close() },

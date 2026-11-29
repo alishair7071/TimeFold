@@ -9,6 +9,7 @@
  * Ctrl+C stops both. Core shuts down cleanly because its stdin closes.
  */
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { CoreHandshake } from "@timefold/contracts";
@@ -20,9 +21,16 @@ import {
   VITE_CLI,
   VITE_CONFIG_ARGS,
   devDataDir,
+  perfDataDir,
 } from "./dev-paths.js";
 
-const dataDir = devDataDir();
+// `pnpm dev:perf`: the seeded database instead of the dev one. Run it instead of
+// `pnpm dev`, not next to it: Vite allows one dev server per project.
+const perf = process.argv.includes("--perf");
+const dataDir = perf ? perfDataDir() : devDataDir();
+if (perf && !existsSync(join(dataDir, "timefold.db"))) {
+  throw new Error(`${dataDir} has no database. Run \`pnpm seed:perf\` first.`);
+}
 const core = spawn(
   process.execPath,
   [

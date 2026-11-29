@@ -20,7 +20,7 @@ interface StatCardProps {
   detail: ReactNode;
 }
 
-/** A label, one big number and a line of context. (Home page, a later phase.) */
+/** A label, one big number and a line of context. */
 export function StatCard({ label, value, icon: Icon, tone, detail }: StatCardProps) {
   return (
     <Card className="px-8 py-7">

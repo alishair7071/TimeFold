@@ -1,10 +1,9 @@
 import { SessionsQuery, type SessionsResponse } from "@timefold/contracts";
-import type { EventStore, SessionCursor } from "@timefold/storage";
+import type { EventStore, SessionPosition } from "@timefold/storage";
 import type { FastifyInstance } from "fastify";
 import { capRangeAtNow } from "./cap-range-at-now.js";
-import { decodeCursor, encodeCursor } from "./event-cursor.js";
 
-/** `GET /v1/sessions?from=&to=&limit=&cursor=`: newest first, keyset-paginated. */
+/** `GET /v1/sessions?from=&to=&limit=&app=&before=&after=`. See SessionsQuery. */
 export function registerSessionsRoute(app: FastifyInstance, store: EventStore): void {
   app.get("/v1/sessions", async (request, reply) => {
     const query = SessionsQuery.safeParse(request.query);
@@ -12,27 +11,28 @@ export function registerSessionsRoute(app: FastifyInstance, store: EventStore): 
       return reply.code(400).send({ error: "invalid query", issues: query.error.issues });
     }
 
-    let before: SessionCursor | undefined;
-    if (query.data.cursor !== undefined) {
-      const key = decodeCursor(query.data.cursor);
-      if (key === null) return reply.code(400).send({ error: "invalid cursor" });
-      before = { start: key.position, id: key.id };
-    }
-
-    const { limit } = query.data;
+    const { limit, app: appName, before, after } = query.data;
     const sessions = store.listSessions({
       ...capRangeAtNow(query.data, Date.now()),
       limit,
-      ...(before === undefined ? {} : { before }),
+      ...(appName === undefined ? {} : { app: appName === "" ? null : appName }),
+      ...(before === undefined ? {} : { before: parseCursor(before) }),
+      ...(after === undefined ? {} : { after: parseCursor(after) }),
     });
     const last = sessions.at(-1);
     const body: SessionsResponse = {
       sessions,
       nextCursor:
         last !== undefined && sessions.length === limit
-          ? encodeCursor({ position: last.start, id: last.id })
+          ? `${String(last.startedAt)}:${String(last.id)}`
           : null,
     };
     return body;
   });
+}
+
+/** The format was already checked by the SessionCursor contract. */
+function parseCursor(raw: string): SessionPosition {
+  const [startedAt, id] = raw.split(":");
+  return { startedAt: Number(startedAt), id: Number(id) };
 }

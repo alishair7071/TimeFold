@@ -1,5 +1,6 @@
 import {
   EventsResponse,
+  RollupsResponse,
   SessionsResponse,
   StatusResponse,
   SummaryResponse,
@@ -7,11 +8,21 @@ import {
 } from "@timefold/contracts";
 import type { TimeRange } from "./local-time";
 
+export interface SessionsOptions {
+  limit: number;
+  /** "<startedAt>:<id>". `after` returns oldest first. At most one of the two. */
+  before?: string;
+  after?: string;
+}
+
 export interface ApiClient {
   fetchEvents(limit: number): Promise<EventsResponse>;
   fetchStatus(): Promise<StatusResponse>;
   fetchSummary(range: TimeRange): Promise<SummaryResponse>;
-  fetchSessions(range: TimeRange, limit: number): Promise<SessionsResponse>;
+  fetchSessions(range: TimeRange, options: SessionsOptions): Promise<SessionsResponse>;
+  fetchRollups(boundaries: readonly number[]): Promise<RollupsResponse>;
+  /** The app's own icon as PNG, or null if it has none. */
+  fetchAppIcon(app: string): Promise<Blob | null>;
 }
 
 /**
@@ -20,11 +31,19 @@ export interface ApiClient {
  * versions shows up as one clear error instead of undefined fields in the list.
  */
 export function createApiClient(bridge: UiBridge): ApiClient {
-  async function get<T>(path: string, schema: { parse: (data: unknown) => T }): Promise<T> {
+  async function request<T>(
+    path: string,
+    schema: { parse: (data: unknown) => T },
+    body?: unknown,
+  ): Promise<T> {
     // apiBaseUrl comes verbatim from core's handshake, so the Host header the
     // browser sends matches exactly what core's guard expects.
     const response = await fetch(`${bridge.apiBaseUrl}${path}`, {
-      headers: { Authorization: `Bearer ${bridge.token}` },
+      headers: {
+        Authorization: `Bearer ${bridge.token}`,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
     });
     if (!response.ok) {
       throw new Error(`${path}: HTTP ${String(response.status)}`);
@@ -33,14 +52,28 @@ export function createApiClient(bridge: UiBridge): ApiClient {
   }
 
   return {
-    fetchEvents: (limit) => get(`/v1/events?limit=${String(limit)}`, EventsResponse),
-    fetchStatus: () => get("/v1/status", StatusResponse),
+    fetchEvents: (limit) => request(`/v1/events?limit=${String(limit)}`, EventsResponse),
+    fetchStatus: () => request("/v1/status", StatusResponse),
     fetchSummary: ({ from, to }) =>
-      get(`/v1/summary?from=${String(from)}&to=${String(to)}`, SummaryResponse),
-    fetchSessions: ({ from, to }, limit) =>
-      get(
-        `/v1/sessions?from=${String(from)}&to=${String(to)}&limit=${String(limit)}`,
-        SessionsResponse,
-      ),
+      request(`/v1/summary?from=${String(from)}&to=${String(to)}`, SummaryResponse),
+    fetchSessions: ({ from, to }, { limit, before, after }) => {
+      const query = new URLSearchParams({
+        from: String(from),
+        to: String(to),
+        limit: String(limit),
+        ...(before === undefined ? {} : { before }),
+        ...(after === undefined ? {} : { after }),
+      });
+      return request(`/v1/sessions?${query.toString()}`, SessionsResponse);
+    },
+    fetchRollups: (boundaries) => request("/v1/rollups", RollupsResponse, { boundaries }),
+    fetchAppIcon: async (app) => {
+      const response = await fetch(
+        `${bridge.apiBaseUrl}/v1/app-icon?${new URLSearchParams({ app }).toString()}`,
+        { headers: { Authorization: `Bearer ${bridge.token}` } },
+      );
+      if (!response.ok) throw new Error(`/v1/app-icon: HTTP ${String(response.status)}`);
+      return response.status === 204 ? null : response.blob();
+    },
   };
 }

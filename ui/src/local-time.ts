@@ -27,6 +27,12 @@ const dayFormat = new Intl.DateTimeFormat(undefined, {
   month: "long",
 });
 
+const shortDateFormat = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+});
+
 /** "14:22:08" */
 export function formatTime(epochMs: number): string {
   return timeFormat.format(new Date(epochMs));
@@ -90,4 +96,65 @@ export function greeting(nowMs: number): string {
   if (hour < 12) return "Good morning";
   if (hour < 18) return "Good afternoon";
   return "Good evening";
+}
+
+const monthFormat = new Intl.DateTimeFormat(undefined, { month: "short" });
+
+/** "Nov" */
+export function formatMonth(epochMs: number): string {
+  return monthFormat.format(new Date(epochMs));
+}
+
+/** "Thu 27 Nov" */
+export function formatShortDate(epochMs: number): string {
+  return shortDateFormat.format(new Date(epochMs));
+}
+
+/** The local midnight starting the day `epochMs` falls on. */
+export function localMidnight(epochMs: number): number {
+  return addDays(epochMs, 0);
+}
+
+/**
+ * The local midnight `days` days away from `epochMs`'s day. Built from calendar
+ * fields: days are 23 or 25 hours long when the clocks change.
+ */
+export function addDays(epochMs: number, days: number): number {
+  const date = new Date(epochMs);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days).getTime();
+}
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * Every local-hour boundary of a day, both midnights included: 25 of them, or
+ * 24 or 26 when the clocks change. Walked in real time, so the repeated hour of
+ * an autumn day appears twice and the missing hour of a spring day not at all.
+ */
+export function hourBoundaries({ from, to }: TimeRange): number[] {
+  const boundaries: number[] = [];
+  let hour = from;
+  while (hour < to) {
+    boundaries.push(hour);
+    // A half-hour clock change leaves one step at :30 (that day has no 02:00, for
+    // example). The step after it snaps back to whole hours.
+    const next = hour + HOUR_MS;
+    const snapped = next - new Date(next).getMinutes() * 60_000;
+    hour = snapped > hour && new Date(snapped).getMinutes() === 0 ? snapped : next;
+  }
+  boundaries.push(to);
+  return boundaries;
+}
+
+const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+
+/** Monday first. */
+export function weekdayNames(): string[] {
+  // 1 January 2024 was a Monday.
+  return Array.from({ length: 7 }, (_, i) => weekdayFormat.format(new Date(2024, 0, 1 + i)));
+}
+
+/** 0 for Monday to 6 for Sunday. */
+export function weekdayIndex(epochMs: number): number {
+  return (new Date(epochMs).getDay() + 6) % 7;
 }

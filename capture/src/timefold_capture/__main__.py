@@ -20,8 +20,10 @@ where relative imports don't work.
 import logging
 import sys
 import threading
+from pathlib import Path
 from types import TracebackType
 
+from timefold_capture.app_icon import icon_png
 from timefold_capture.capture_config import parse_config
 from timefold_capture.capture_logging import configure_logging
 from timefold_capture.event_pump import EventPump
@@ -38,7 +40,23 @@ _HOOK_INSTALL_TIMEOUT_S = 5.0
 _JOIN_TIMEOUT_S = 2.0
 
 
+# Exit code of --print-icon when the program has no icon. Distinct from 1, a failure.
+_EXIT_NO_ICON = 3
+
+
+def print_icon(exe_path: str) -> int:
+    """`--print-icon <exe>`: one PNG on stdout, then exit. Captures nothing."""
+    png = icon_png(Path(exe_path))
+    if png is None:
+        return _EXIT_NO_ICON
+    sys.stdout.buffer.write(png)
+    return 0
+
+
 def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "--print-icon":
+        return print_icon(sys.argv[2])
+
     config = parse_config(sys.argv[1:])
     configure_logging(config)
     log.info("capture starting", extra={"config_dir": str(config.config_dir)})

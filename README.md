@@ -2,7 +2,7 @@
 
 A Windows desktop app that records a searchable history of what you do on your computer. Everything stays on your machine.
 
-**Phase 2** (this code): an installable tray app that records which window is in front, when you go idle, lock the screen or sleep the machine, and shows accurate per-app time on its Home page.
+**Phase 3** (this code): an installable tray app that records which window is in front, when you go idle, lock the screen or sleep the machine. Home shows accurate per-app time, and the Timeline lets you pick any moment in your past and see what you were doing. **Ctrl+Alt+T** opens the Timeline from anywhere.
 
 ## Layers
 

@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+/** How to run the capture program; callers add their own arguments. */
 export interface CaptureCommand {
   command: string;
   args: string[];
@@ -19,15 +20,8 @@ export interface CaptureCommand {
  *
  * When capture is rewritten in Rust, only this function changes.
  */
-export function resolveCapturePath(options: {
-  captureBin: string | undefined;
-  dataDir: string;
-}): CaptureCommand {
-  const captureArgs = ["--config-dir", options.dataDir];
-
-  if (options.captureBin !== undefined) {
-    return { command: options.captureBin, args: captureArgs };
-  }
+export function resolveCapturePath(captureBin: string | undefined): CaptureCommand {
+  if (captureBin !== undefined) return { command: captureBin, args: [] };
 
   const venvPython = fileURLToPath(
     new URL("../../../capture/.venv/Scripts/python.exe", import.meta.url),
@@ -35,5 +29,5 @@ export function resolveCapturePath(options: {
   if (!existsSync(venvPython)) {
     throw new Error(`Capture venv not found at ${venvPython}. Run \`pnpm py:setup\` first.`);
   }
-  return { command: venvPython, args: ["-m", "timefold_capture", ...captureArgs] };
+  return { command: venvPython, args: ["-m", "timefold_capture"] };
 }

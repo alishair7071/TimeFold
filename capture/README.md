@@ -39,6 +39,10 @@ pnpm typecheck                                            # includes mypy --stri
 tsx ../scripts/run-python-tool.ts capture ruff check .
 ```
 
+## App icons
+
+`--print-icon <exe>` prints that program's own icon as PNG and exits, with code 3 if it has none ([app_icon.py](src/timefold_capture/app_icon.py)). Core runs it as a separate process, so image data never mixes with the event stream. Nothing is downloaded.
+
 ## Packaging
 
 `pnpm build` runs PyInstaller ([timefold-capture.spec](timefold-capture.spec)). That produces `dist/timefold-capture/timefold-capture.exe` with Python bundled, so users need no Python installed.

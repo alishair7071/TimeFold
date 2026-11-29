@@ -30,12 +30,15 @@ Stop it with Ctrl+C, or by closing its stdin.
 
 ## API
 
-|                                             |                                                                                                                      |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/events?limit=&cursor=`             | Newest first. Pass back `nextCursor` to get the next page.                                                           |
-| `GET /v1/status`                            | Whether capture is running, its pid, the restart count, and when the last event arrived.                             |
-| `GET /v1/summary?from=&to=`                 | Active time, app count, switch count, per-app totals, longest session. Range at most 31 days; `to` is capped at now. |
-| `GET /v1/sessions?from=&to=&limit=&cursor=` | Sessions, newest first, clipped to the range.                                                                        |
+|                                                         |                                                                                                                                                       |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/events?limit=&cursor=`                         | Newest first. Pass back `nextCursor` to get the next page.                                                                                            |
+| `GET /v1/status`                                        | Whether capture is running, its pid, the restart count, and when the last event arrived.                                                              |
+| `GET /v1/summary?from=&to=`                             | Active time, app count, switch count, per-app totals, longest session. Range at most 31 days; `to` is capped at now.                                  |
+| `GET /v1/sessions?from=&to=&limit=&app=&before=&after=` | Sessions clipped to the range, newest first (oldest first with `after`). Cursors are `<startedAt>:<id>`.                                              |
+| `POST /v1/rollups`                                      | Body `{ boundaries }`, ascending UTC ms, at most 200 over 31 days. Active time per interval.                                                          |
+| `GET /v1/app-icon?app=`                                 | The program's own icon as PNG, or 204 if it has none. Takes a file name, never a path. Kept in `<data-dir>/icons` ([app-icons.ts](src/app-icons.ts)). |
+| `GET /v1/stream`                                        | Server-Sent Events: `changed` with a time range after each stored batch.                                                                              |
 
 Every request needs `Authorization: Bearer <token>`. The `Host` header must be exactly `127.0.0.1:PORT`, and any `Origin` must be on the allowlist.
 
@@ -46,5 +49,7 @@ Every request needs `Authorization: Bearer <token>`. The `Host` header must be e
 - **One core per data directory.** A second one exits with a message naming the first ([data-dir-lock.ts](src/data-dir-lock.ts)).
 - **Capture is restarted when it dies**, with backoff. Core gives up after more than 5 crashes in a minute.
 - **Core brackets every capture process** with `capture_started` and `capture_stopped` events, so a dead capture ends the open session at once.
-- **Writes are batched** ([event-batcher.ts](src/event-batcher.ts)): every 500 events or 2 s, and on shutdown. A failed batch is retried once, then logged as lost with its size.
+- **Writes are batched** ([event-batcher.ts](src/event-batcher.ts)): every 500 events or 2 s (500 ms while the UI is listening), and on shutdown. A failed batch is retried once, then logged as lost with its size.
+- **Rollups of past intervals are cached** ([rollup-service.ts](src/rollup-service.ts)), and forgotten when an event dated inside or before them is stored. Retention (phase 6) must clear the cache.
+- **Streams end before the server closes** on shutdown, or the server would wait for them forever. See [ADR 8](../docs/adr/0008-rollups-and-change-stream.md).
 - **Each run is recorded** in storage's `runs` table and refreshed every 30 s ([run-heartbeat.ts](src/run-heartbeat.ts)). If core is killed, the next start writes the missing `capture_stopped`. See [ADR 7](../docs/adr/0007-durations-computed-on-read.md).

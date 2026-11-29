@@ -1,8 +1,11 @@
 import { BrowserWindow } from "electron";
+import { OPEN_TIMELINE_CHANNEL } from "./bridge-channel";
 
 export interface MainWindow {
   show(): void;
   toggle(): void;
+  /** The global shortcut: shows the Timeline at now, or hides the window if it has focus. */
+  toggleTimeline(): void;
   /** Lets the next close actually close instead of hiding (used on quit). */
   allowClose(): void;
 }
@@ -13,8 +16,10 @@ export function createMainWindow(options: {
   icon: string;
 }): MainWindow {
   const window = new BrowserWindow({
-    width: 1000,
-    height: 720,
+    width: 1280,
+    height: 860,
+    minWidth: 1080,
+    minHeight: 640,
     show: false,
     title: "TimeFold",
     icon: options.icon,
@@ -50,6 +55,16 @@ export function createMainWindow(options: {
   return {
     show,
     toggle: () => (window.isVisible() ? window.hide() : show()),
+    toggleTimeline: () => {
+      // Focused, not visible: a window behind others should come to the front.
+      if (window.isFocused()) {
+        window.hide();
+        return;
+      }
+      // While the page is still loading, nobody listens yet, so it opens on Home.
+      window.webContents.send(OPEN_TIMELINE_CHANNEL);
+      show();
+    },
     allowClose: () => {
       closable = true;
     },

@@ -40,8 +40,8 @@ export function installRequestGuard(app: FastifyInstance, options: RequestGuardO
       if (request.method === "OPTIONS") {
         return reply
           .code(204)
-          .header("Access-Control-Allow-Methods", "GET")
-          .header("Access-Control-Allow-Headers", "Authorization")
+          .header("Access-Control-Allow-Methods", "GET, POST")
+          .header("Access-Control-Allow-Headers", "Authorization, Content-Type")
           .header("Access-Control-Max-Age", "600")
           .send();
       }

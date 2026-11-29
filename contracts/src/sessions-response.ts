@@ -1,10 +1,13 @@
 import { z } from "zod";
-import { Session } from "./session.js";
+import { Session, SessionCursor } from "./session.js";
 
-/** Body of `GET /v1/sessions`: newest first. `nextCursor` is null on the last page. */
+/**
+ * Body of `GET /v1/sessions`. Newest first, or oldest first when `after` was
+ * given. `nextCursor` continues in the same direction; null on the last page.
+ */
 export const SessionsResponse = z.strictObject({
   sessions: z.array(Session),
-  nextCursor: z.string().nullable(),
+  nextCursor: SessionCursor.nullable(),
 });
 
 export type SessionsResponse = z.infer<typeof SessionsResponse>;

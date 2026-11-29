@@ -87,6 +87,31 @@ describe("EventBatcher", () => {
     ]);
   });
 
+  it("announces a stored batch with its real time range, backdated events included", () => {
+    const stored: unknown[] = [];
+    const batcher = new EventBatcher({
+      store: recordingStore(1),
+      logger: collectingLogger().logger,
+      onStored: (change) => stored.push(change),
+    });
+    batcher.add(event(50));
+    batcher.add(event(10));
+    batcher.flush();
+    expect(stored).toEqual([{ from: 10, to: 50 }]);
+  });
+
+  it("never announces a batch that was lost", () => {
+    const stored: unknown[] = [];
+    const batcher = new EventBatcher({
+      store: recordingStore(2),
+      logger: collectingLogger().logger,
+      onStored: (change) => stored.push(change),
+    });
+    batcher.add(event(1));
+    batcher.flush();
+    expect(stored).toEqual([]);
+  });
+
   it("logs a batch that fails twice with its size, then carries on", () => {
     const store = recordingStore(2);
     const { logger, lines } = collectingLogger();

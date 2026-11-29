@@ -2,14 +2,22 @@ import type { StatusResponse } from "@timefold/contracts";
 import type { EventStore } from "@timefold/storage";
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { Logger } from "pino";
+import type { AppIcons } from "../app-icons.js";
+import type { RollupService } from "../rollup-service.js";
+import { registerAppIconRoute } from "./app-icon-route.js";
+import type { ChangeStreams } from "./change-streams.js";
 import { registerEventsRoute } from "./events-route.js";
 import { installRequestGuard, type RequestGuardOptions } from "./request-guard.js";
+import { registerRollupsRoute } from "./rollups-route.js";
 import { registerSessionsRoute } from "./sessions-route.js";
 import { registerStatusRoute } from "./status-route.js";
 import { registerSummaryRoute } from "./summary-route.js";
 
 export interface ServerOptions extends RequestGuardOptions {
   store: EventStore;
+  rollups: RollupService;
+  icons: AppIcons;
+  streams: ChangeStreams;
   status: () => StatusResponse;
   logger: Logger;
 }
@@ -29,5 +37,8 @@ export function createServer(options: ServerOptions): FastifyInstance {
   registerStatusRoute(app, options.status);
   registerSummaryRoute(app, options.store);
   registerSessionsRoute(app, options.store);
+  registerRollupsRoute(app, options.rollups);
+  registerAppIconRoute(app, options.icons);
+  options.streams.register(app);
   return app;
 }

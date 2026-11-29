@@ -1,10 +1,11 @@
 export type {
   EventCursor,
   EventStore,
+  IntervalTotals,
   ListEventsOptions,
   ListSessionsOptions,
   RunStart,
-  SessionCursor,
+  SessionPosition,
   TimeRange,
 } from "./event-store.js";
 export type { MigrationReport } from "./migration-runner.js";

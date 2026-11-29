@@ -67,7 +67,7 @@ function EventRow({ event }: { event: StoredEvent }) {
       return (
         <li className="flex items-center gap-5 rounded-control px-2 py-3 hover:bg-page">
           {time}
-          <AppTile initials={app.initials} tone={app.tone} />
+          <AppTile app={event.app} />
           <div className="min-w-0">
             <p
               className="truncate text-card-title font-semibold"

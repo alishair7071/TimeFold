@@ -20,6 +20,7 @@ from ctypes import wintypes
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 wtsapi32 = ctypes.WinDLL("wtsapi32", use_last_error=True)
+gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 
 # --- constants -------------------------------------------------------------
 
@@ -48,6 +49,10 @@ PBT_APMSUSPEND = 0x4
 # Sent on every resume, including unattended ones (a scheduled wake). The
 # "user is here" variant, PBT_APMRESUMESUSPEND, is not sent for those.
 PBT_APMRESUMEAUTOMATIC = 0x12
+
+# DrawIconEx, for reading app icons.
+DI_MASK = 0x1
+DI_NORMAL = 0x3
 
 # WTSQuerySessionInformationW, to read the lock state at startup.
 WTS_CURRENT_SERVER_HANDLE = None
@@ -101,6 +106,22 @@ class WNDCLASSW(ctypes.Structure):
 
 class LASTINPUTINFO(ctypes.Structure):
     _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+
+class BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [
+        ("biSize", wintypes.DWORD),
+        ("biWidth", wintypes.LONG),
+        ("biHeight", wintypes.LONG),
+        ("biPlanes", wintypes.WORD),
+        ("biBitCount", wintypes.WORD),
+        ("biCompression", wintypes.DWORD),
+        ("biSizeImage", wintypes.DWORD),
+        ("biXPelsPerMeter", wintypes.LONG),
+        ("biYPelsPerMeter", wintypes.LONG),
+        ("biClrUsed", wintypes.DWORD),
+        ("biClrImportant", wintypes.DWORD),
+    ]
 
 
 # --- user32 ----------------------------------------------------------------
@@ -194,6 +215,70 @@ EnumChildWindows.restype = wintypes.BOOL
 GetLastInputInfo = user32.GetLastInputInfo
 GetLastInputInfo.argtypes = [ctypes.POINTER(LASTINPUTINFO)]
 GetLastInputInfo.restype = wintypes.BOOL
+
+PrivateExtractIconsW = user32.PrivateExtractIconsW
+PrivateExtractIconsW.argtypes = [
+    wintypes.LPCWSTR,  # file
+    ctypes.c_int,  # index of the first icon
+    ctypes.c_int,  # width
+    ctypes.c_int,  # height
+    ctypes.POINTER(wintypes.HICON),  # out: icon handles
+    ctypes.POINTER(wintypes.UINT),  # out: resource ids, may be NULL
+    wintypes.UINT,  # how many
+    wintypes.UINT,  # flags
+]
+PrivateExtractIconsW.restype = wintypes.UINT
+
+DestroyIcon = user32.DestroyIcon
+DestroyIcon.argtypes = [wintypes.HICON]
+DestroyIcon.restype = wintypes.BOOL
+
+DrawIconEx = user32.DrawIconEx
+DrawIconEx.argtypes = [
+    wintypes.HDC,
+    ctypes.c_int,  # x
+    ctypes.c_int,  # y
+    wintypes.HICON,
+    ctypes.c_int,  # width
+    ctypes.c_int,  # height
+    wintypes.UINT,  # animation frame
+    wintypes.HBRUSH,
+    wintypes.UINT,  # DI_* flags
+]
+DrawIconEx.restype = wintypes.BOOL
+
+# --- gdi32 -----------------------------------------------------------------
+
+CreateCompatibleDC = gdi32.CreateCompatibleDC
+CreateCompatibleDC.argtypes = [wintypes.HDC]
+CreateCompatibleDC.restype = wintypes.HDC
+
+DeleteDC = gdi32.DeleteDC
+DeleteDC.argtypes = [wintypes.HDC]
+DeleteDC.restype = wintypes.BOOL
+
+CreateDIBSection = gdi32.CreateDIBSection
+CreateDIBSection.argtypes = [
+    wintypes.HDC,
+    ctypes.POINTER(BITMAPINFOHEADER),
+    wintypes.UINT,
+    ctypes.POINTER(ctypes.c_void_p),  # out: the pixels
+    wintypes.HANDLE,
+    wintypes.DWORD,
+]
+CreateDIBSection.restype = wintypes.HBITMAP
+
+SelectObject = gdi32.SelectObject
+SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+SelectObject.restype = wintypes.HGDIOBJ
+
+DeleteObject = gdi32.DeleteObject
+DeleteObject.argtypes = [wintypes.HGDIOBJ]
+DeleteObject.restype = wintypes.BOOL
+
+GdiFlush = gdi32.GdiFlush
+GdiFlush.argtypes = []
+GdiFlush.restype = wintypes.BOOL
 
 # --- wtsapi32 --------------------------------------------------------------
 

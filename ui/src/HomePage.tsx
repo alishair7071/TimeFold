@@ -1,4 +1,4 @@
-import type { SessionsResponse, SummaryResponse } from "@timefold/contracts";
+import type { HotkeyStatus, SessionsResponse, SummaryResponse } from "@timefold/contracts";
 import { AppWindow, Clock, Target } from "lucide-react";
 import { useMemo } from "react";
 import { identifyApp } from "./app-identity";
@@ -6,7 +6,9 @@ import { Card } from "./components/Card";
 import { StatCard } from "./components/StatCard";
 import type { ApiClient } from "./create-api-client";
 import { formatDuration, formatDurationDelta } from "./format-duration";
-import { formatClock, formatDate, greeting, sameTimeYesterday, today } from "./local-time";
+import { addDays, formatClock, formatDate, greeting, sameTimeYesterday, today } from "./local-time";
+import { HourChart } from "./HourChart";
+import { hourBars, hoursSoFar, type HourBar } from "./hour-bars";
 import { SessionRow } from "./SessionRow";
 import { TopApps } from "./TopApps";
 import { usePolling } from "./use-polling";
@@ -20,26 +22,36 @@ interface HomeData {
   today: SummaryResponse;
   yesterday: SummaryResponse;
   sessions: SessionsResponse;
+  bars: HourBar[];
 }
 
 /**
  * Today at a glance, from real durations only. The design's other cards
- * (Moments saved, Activity by hour, Recent moments, search) need later phases
+ * (Moments saved, Recent moments, search) need later phases
  * and are left out rather than shown with placeholder numbers.
  */
-export function HomePage({ api }: { api: ApiClient }) {
+export function HomePage({ api, hotkey }: { api: ApiClient; hotkey: HotkeyStatus | undefined }) {
   const state = usePolling(
     useMemo(
       () => async (): Promise<HomeData> => {
         // The clock is read here, at fetch time, not during render.
         const now = Date.now();
         const range = today(now);
-        const [todaySummary, yesterday, sessions] = await Promise.all([
+        const day = { from: range.from, to: addDays(now, 1) };
+        const [todaySummary, yesterday, sessions, hours] = await Promise.all([
           api.fetchSummary(range),
           api.fetchSummary(sameTimeYesterday(now)),
-          api.fetchSessions(range, RECENT_SESSIONS),
+          api.fetchSessions(range, { limit: RECENT_SESSIONS }),
+          // Ends at the same `now` as the summary, so the hours add up to it.
+          api.fetchRollups(hoursSoFar(day, now)),
         ]);
-        return { now, today: todaySummary, yesterday, sessions };
+        return {
+          now,
+          today: todaySummary,
+          yesterday,
+          sessions,
+          bars: hourBars(day, hours.intervals),
+        };
       },
       [api],
     ),
@@ -55,13 +67,16 @@ export function HomePage({ api }: { api: ApiClient }) {
 
   return (
     <>
-      <header className="mb-7">
-        <h1 className="text-title">{data === undefined ? "Home" : greeting(data.now)}</h1>
-        {data !== undefined && (
-          <p className="mt-1.5 text-[15px] text-ink-secondary">
-            {formatDate(data.now)} · active for {formatDuration(data.today.activeMs)} today
-          </p>
-        )}
+      <header className="mb-7 flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-title">{data === undefined ? "Home" : greeting(data.now)}</h1>
+          {data !== undefined && (
+            <p className="mt-1.5 text-[15px] text-ink-secondary">
+              {formatDate(data.now)} · active for {formatDuration(data.today.activeMs)} today
+            </p>
+          )}
+        </div>
+        {hotkey?.registered === true && <HotkeyHint label={hotkey.label} />}
       </header>
 
       {state.status === "error" && (
@@ -126,26 +141,47 @@ function HomeContent({ data }: { data: HomeData }) {
         />
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_400px] items-start gap-4">
-        <Card className="px-6 pt-6 pb-4">
-          <h2 className="mb-3 px-3 text-card-title">Recent sessions</h2>
-          {sessions.sessions.length === 0 ? (
-            <p className="px-3 py-6 text-body text-ink-muted">
-              No sessions yet today. They appear as you work.
-            </p>
-          ) : (
-            <ol>
-              {sessions.sessions.map((session) => (
-                <SessionRow key={session.id} session={session} />
-              ))}
-            </ol>
-          )}
-        </Card>
+      <div className="grid grid-cols-[minmax(0,1fr)_400px] items-stretch gap-4">
+        <HourChart bars={data.bars} />
         <Card className="px-7 py-6">
           <h2 className="mb-5 text-card-title">Top apps today</h2>
           <TopApps apps={summary.apps} activeMs={summary.activeMs} />
         </Card>
       </div>
+
+      <Card className="px-6 pt-6 pb-4">
+        <h2 className="mb-3 px-3 text-card-title">Recent sessions</h2>
+        {sessions.sessions.length === 0 ? (
+          <p className="px-3 py-6 text-body text-ink-muted">
+            No sessions yet today. They appear as you work.
+          </p>
+        ) : (
+          <ol>
+            {sessions.sessions.map((session) => (
+              <li key={session.id} className="rounded-control hover:bg-page">
+                <SessionRow session={session} />
+              </li>
+            ))}
+          </ol>
+        )}
+      </Card>
     </div>
+  );
+}
+
+/** The global shortcut, as key caps. Shown only when it actually works. */
+function HotkeyHint({ label }: { label: string }) {
+  return (
+    <p className="flex items-center gap-2 pt-2 text-meta text-ink-muted">
+      Open the Timeline from anywhere
+      {label.split(" ").map((key) => (
+        <kbd
+          key={key}
+          className="rounded-[6px] border border-border bg-surface px-2 py-0.5 font-sans font-semibold text-ink-secondary shadow-card"
+        >
+          {key}
+        </kbd>
+      ))}
+    </p>
   );
 }

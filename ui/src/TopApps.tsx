@@ -29,7 +29,7 @@ export function TopApps({ apps, activeMs }: { apps: AppTotal[]; activeMs: number
         const share = activeMs > 0 ? total.activeMs / activeMs : 0;
         return (
           <li key={total.app ?? "unknown"} className="flex items-center gap-4">
-            <AppTile initials={app.initials} tone={app.tone} />
+            <AppTile app={total.app} />
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="truncate text-card-title font-semibold">{app.name}</p>

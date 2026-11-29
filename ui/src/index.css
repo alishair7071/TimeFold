@@ -27,6 +27,9 @@
   --color-accent: #4f46e5;
   --color-accent-soft: #eef0ff;
   --color-accent-ink: #3f37c9;
+  /* Chart steps of the accent, read off the Home design's hour bars. */
+  --color-accent-mid: #c9cbf9;
+  --color-accent-light: #e0e2fe;
 
   --color-success-ink: #15803d;
   --color-success-soft: #f0fdf4;

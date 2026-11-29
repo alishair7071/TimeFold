@@ -3,11 +3,12 @@
  * Everything with real logic lives in core, which runs fine without any of this.
  */
 import { join } from "node:path";
-import type { UiBridge } from "@timefold/contracts";
+import type { UiBridgeData } from "@timefold/contracts";
 import { app, dialog, ipcMain, type Tray } from "electron";
 import { createAppTray } from "./app-tray";
 import { BRIDGE_CHANNEL } from "./bridge-channel";
 import { startCore, type RunningCore } from "./core-process";
+import { registerGlobalHotkey, unregisterGlobalHotkeys } from "./global-hotkey";
 import { createMainWindow, type MainWindow } from "./main-window";
 import { loadShellConfig } from "./shell-config";
 import { createShellLogger, type ShellLogger } from "./shell-logger";
@@ -42,7 +43,13 @@ async function start(): Promise<void> {
   }
   core.onUnexpectedExit((reason) => fail(log, "TimeFold's background service stopped.", reason));
 
-  const bridge: UiBridge = { apiBaseUrl: core.handshake.apiBaseUrl, token: core.handshake.token };
+  // Before the window loads, so the page's first read already has the status.
+  const hotkey = registerGlobalHotkey(() => window?.toggleTimeline(), log);
+  const bridge: UiBridgeData = {
+    apiBaseUrl: core.handshake.apiBaseUrl,
+    token: core.handshake.token,
+    hotkey,
+  };
   ipcMain.on(BRIDGE_CHANNEL, (event) => {
     event.returnValue = bridge;
   });
@@ -71,6 +78,8 @@ app.on("before-quit", (event) => {
   event.preventDefault();
   window?.allowClose();
   tray?.destroy();
+  // Here, not in will-quit: app.exit() below skips that event.
+  unregisterGlobalHotkeys();
   void (core?.stop() ?? Promise.resolve()).finally(() => app.exit(0));
 });
 

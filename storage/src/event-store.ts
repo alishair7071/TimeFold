@@ -6,9 +6,9 @@ export interface EventCursor {
   id: number;
 }
 
-/** Keyset cursor for sessions: "sessions that started before this one", ordered by (start, id). */
-export interface SessionCursor {
-  start: number;
+/** A place in the session order, (startedAt, id). */
+export interface SessionPosition {
+  startedAt: number;
   id: number;
 }
 
@@ -25,7 +25,21 @@ export interface TimeRange {
 
 export interface ListSessionsOptions extends TimeRange {
   limit: number;
-  before?: SessionCursor;
+  /** Only this app; null is sessions whose process couldn't be read. Omit for all. */
+  app?: string | null;
+  /** Newest first, strictly before this position. Mutually exclusive with `after`. */
+  before?: SessionPosition;
+  /** Oldest first, strictly after this position. */
+  after?: SessionPosition;
+}
+
+/** Active time between two consecutive rollup boundaries. */
+export interface IntervalTotals {
+  from: number;
+  to: number;
+  sessionCount: number;
+  /** Every app, largest first. Never truncated: the caller decides what to name. */
+  apps: { app: string | null; activeMs: number }[];
 }
 
 export interface RunStart {
@@ -47,8 +61,16 @@ export interface EventStore {
 
   /** Durations for [from, to). See session-queries.ts for the rules. */
   summarize(range: TimeRange): SummaryResponse;
-  /** Newest first, clipped to the range. */
+  /** Newest first (oldest first with `after`), clipped to the range. */
   listSessions(options: ListSessionsOptions): Session[];
+  /** One entry per interval between consecutive boundaries (ascending UTC ms). */
+  rollup(boundaries: readonly number[]): IntervalTotals[];
+
+  /**
+   * Where the program with this file name was last seen running, or null.
+   * Core reads icons only from these paths, never from one a client sends.
+   */
+  latestExePath(app: string): string | null;
 
   /**
    * Records that a core run began. First closes any earlier run that never

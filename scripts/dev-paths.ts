@@ -2,7 +2,7 @@
  * Locations shared by the dev scripts. Development only: packaged builds get
  * all of this from Electron (shell/src/shell-config.ts).
  */
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export const REPO_ROOT = resolve(import.meta.dirname, "..");
 
@@ -17,6 +17,11 @@ export function devDataDir(): string {
   if (appData === undefined)
     throw new Error("APPDATA is not set; TimeFold development needs Windows.");
   return join(appData, "TimeFold-dev");
+}
+
+/** Seeded performance data (scripts/seed-perf-db.ts). Never a real data directory. */
+export function perfDataDir(): string {
+  return join(dirname(devDataDir()), "TimeFold-perf");
 }
 
 /** Run Vite's CLI with this Node, avoiding pnpm.cmd (Node won't spawn .cmd without a shell). */

@@ -21,13 +21,13 @@
 
 ## Durations
 
-Sessions and per-app totals are computed on read by one SQL query with window functions. The rules are the comment at the top of [session-queries.ts](src/session-queries.ts). Read that first if a number on Home looks wrong.
+Sessions, per-app totals and rollups are all computed on read from one SQL definition of a session, with window functions. The rules are the comment at the top of [session-queries.ts](src/session-queries.ts). Read that first if a number looks wrong. Query plans: [docs/query-plans.md](../docs/query-plans.md).
 
 ## Migrations
 
 These are numbered SQL files in [migrations/](migrations/), applied in order on startup and recorded in `schema_migrations`.
 
-- **Forward only.** To change the schema, add `002_something.sql`. Never edit a migration that has shipped: the runner stores a checksum and refuses to start if one changes.
+- **Forward only.** To change the schema, add the next numbered file. Never edit a migration that has shipped: the runner stores a checksum and refuses to start if one changes.
 - All pending migrations run in **one transaction**. Either all of them apply or none do.
 - Gaps in numbering, or a database newer than the code, both fail loudly.
 

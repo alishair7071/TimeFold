@@ -1,25 +1,27 @@
-import type { StatusResponse } from "@timefold/contracts";
-import { Clock, House, ScrollText } from "lucide-react";
+import type { HotkeyStatus, StatusResponse } from "@timefold/contracts";
+import { Clock, House, ScrollText, TextAlignStart, TriangleAlert } from "lucide-react";
 import { NavItem } from "./components/NavItem";
 import { RecordingCard } from "./RecordingCard";
 import type { PollState } from "./use-polling";
 
-export type Page = "home" | "event-log";
+export type Page = "home" | "timeline" | "event-log";
 
 interface SidebarProps {
   page: Page;
   onNavigate: (page: Page) => void;
   status: PollState<StatusResponse>;
+  /** Absent in a plain browser, where there is no shortcut. */
+  hotkey: HotkeyStatus | undefined;
 }
 
 /**
  * Brand, navigation and recording status.
  *
- * Main pages at the top: only Home exists so far; Timeline, Search and Settings
- * arrive with the phases that need them. Debug tools sit apart at the bottom,
+ * Main pages at the top: Home and Timeline so far; Search and Settings arrive
+ * with the phases that need them. Debug tools sit apart at the bottom,
  * so they never read as part of the product.
  */
-export function Sidebar({ page, onNavigate, status }: SidebarProps) {
+export function Sidebar({ page, onNavigate, status, hotkey }: SidebarProps) {
   return (
     <aside className="fixed inset-y-0 left-0 flex w-sidebar flex-col border-r border-border bg-surface px-5 py-7">
       <div className="mb-8 flex items-center gap-3.5 px-2">
@@ -36,6 +38,14 @@ export function Sidebar({ page, onNavigate, status }: SidebarProps) {
           active={page === "home"}
           onSelect={() => {
             onNavigate("home");
+          }}
+        />
+        <NavItem
+          icon={TextAlignStart}
+          label="Timeline"
+          active={page === "timeline"}
+          onSelect={() => {
+            onNavigate("timeline");
           }}
         />
       </nav>
@@ -55,6 +65,15 @@ export function Sidebar({ page, onNavigate, status }: SidebarProps) {
             }}
           />
         </nav>
+        {hotkey?.registered === false && (
+          <p
+            role="status"
+            className="mb-3 flex gap-2.5 rounded-control border border-danger-border bg-danger-soft px-3.5 py-2.5 text-meta text-danger-ink"
+          >
+            <TriangleAlert size={16} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />
+            <span>Shortcut unavailable — another app is using {hotkey.label}</span>
+          </p>
+        )}
         <RecordingCard state={status} />
       </div>
     </aside>

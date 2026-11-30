@@ -39,8 +39,12 @@ const coreDir = join(REPO_ROOT, "core");
 const bundleDir = join(coreDir, "bundle");
 rmSync(bundleDir, { recursive: true, force: true });
 await build({
-  entryPoints: [join(coreDir, "src", "main.ts")],
-  outfile: join(bundleDir, "dist", "main.js"),
+  // The maintenance worker is a file of its own: a thread starts from a file.
+  entryPoints: {
+    main: join(coreDir, "src", "main.ts"),
+    "maintenance-worker": join(coreDir, "src", "maintenance", "maintenance-worker.ts"),
+  },
+  outdir: join(bundleDir, "dist"),
   bundle: true,
   platform: "node",
   target: "node24",

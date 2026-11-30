@@ -1,5 +1,5 @@
 import type { SearchResult } from "@timefold/contracts";
-import { identifyApp } from "./app-identity";
+import { identifyApp, namedApp } from "./app-identity";
 import { AppTile } from "./components/AppTile";
 import { HighlightedText } from "./components/HighlightedText";
 import { formatMoment } from "./local-time";
@@ -24,10 +24,10 @@ export function SearchResultRow({ result, selected, now, onSelect }: SearchResul
           : "border-border hover:border-accent/25"
       }`}
     >
-      <AppTile app={app} />
+      <AppTile app={namedApp(app)} />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2 text-body">
-          <span className="truncate font-semibold">{identifyApp(app).name}</span>
+          <span className="truncate font-semibold">{identifyApp(namedApp(app)).name}</span>
           <span aria-hidden className="text-ink-muted">
             ·
           </span>

@@ -84,7 +84,9 @@ describe("migration 002 on a phase 1 database", () => {
     const store = new SqliteEventStore(dbPath);
     expect(store.migrationReport.applied).toContain(2);
     expect(store.listEvents({ limit: 10 })).toEqual(
-      phase1Rows.map((row, index) => ({ id: index + 1, ...row, exe_path: null })).reverse(),
+      phase1Rows
+        .map((row, index) => ({ id: index + 1, ...row, exe_path: null, excluded: false }))
+        .reverse(),
     );
     store.close();
   });

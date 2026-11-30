@@ -5,6 +5,7 @@ import { Card } from "./components/Card";
 import type { ApiClient } from "./create-api-client";
 import { formatDuration } from "./format-duration";
 import { formatClock, formatDate, formatTime, localDayKey } from "./local-time";
+import { windowTitle } from "./SessionRow";
 import { SessionText } from "./SessionText";
 
 interface SessionDetailProps {
@@ -29,7 +30,7 @@ export function SessionDetail({ api, session, ts, asOf }: SessionDetailProps) {
       ) : (
         <>
           <SessionFacts session={session} ts={ts} asOf={asOf} />
-          <SessionText api={api} session={session} asOf={asOf} />
+          {!session.excluded && <SessionText api={api} session={session} asOf={asOf} />}
         </>
       )}
     </Card>
@@ -37,7 +38,7 @@ export function SessionDetail({ api, session, ts, asOf }: SessionDetailProps) {
 }
 
 function SessionFacts({ session, ts, asOf }: { session: Session; ts: number; asOf: number }) {
-  const app = identifyApp(session.app);
+  const app = identifyApp(session);
   const end = session.endedAt ?? Math.max(asOf, session.end);
   const facts = [
     { label: "Selected moment", value: `${formatDate(ts)}, ${formatTime(ts)}` },
@@ -53,15 +54,15 @@ function SessionFacts({ session, ts, asOf }: { session: Session; ts: number; asO
   return (
     <div>
       <div className="flex items-center gap-4">
-        <AppTile app={session.app} />
+        <AppTile app={session} />
         <div className="min-w-0">
           <h2 className="truncate text-card-title">{app.name}</h2>
           {/* Titles can change during a session; this is the one it began with. */}
           <p
             className="line-clamp-2 text-body break-words text-ink-secondary"
-            title={session.title}
+            title={windowTitle(session)}
           >
-            {session.title === "" ? "Untitled window" : session.title}
+            {windowTitle(session)}
           </p>
         </div>
       </div>
@@ -73,9 +74,11 @@ function SessionFacts({ session, ts, asOf }: { session: Session; ts: number; asO
           </div>
         ))}
       </dl>
-      <p className="mt-4 text-meta text-ink-muted">
-        The title shown is the one the window had when the session began.
-      </p>
+      {!session.excluded && (
+        <p className="mt-4 text-meta text-ink-muted">
+          The title shown is the one the window had when the session began.
+        </p>
+      )}
     </div>
   );
 }

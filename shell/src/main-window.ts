@@ -15,6 +15,8 @@ export function createMainWindow(options: {
   url: string;
   preload: string;
   icon: string;
+  /** Started by Windows: stay in the tray. */
+  startHidden: boolean;
 }): MainWindow {
   const window = new BrowserWindow({
     width: 1280,
@@ -45,7 +47,7 @@ export function createMainWindow(options: {
     window.hide();
   });
 
-  window.once("ready-to-show", () => window.show());
+  if (!options.startHidden) window.once("ready-to-show", () => window.show());
   void window.loadURL(options.url);
 
   const show = (): void => {

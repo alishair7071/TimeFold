@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 export type PollState<T> =
   | { status: "loading" }
@@ -13,7 +13,16 @@ export type PollState<T> =
  * after the previous one settles.
  */
 export function usePolling<T>(load: () => Promise<T>, intervalMs: number): PollState<T> {
+  return useRefreshablePolling(load, intervalMs)[0];
+}
+
+/** The same, plus a function that polls now instead of waiting for the next time. */
+export function useRefreshablePolling<T>(
+  load: () => Promise<T>,
+  intervalMs: number,
+): [state: PollState<T>, refresh: () => void] {
   const [state, setState] = useState<PollState<T>>({ status: "loading" });
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -41,7 +50,8 @@ export function usePolling<T>(load: () => Promise<T>, intervalMs: number): PollS
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [load, intervalMs]);
+  }, [load, intervalMs, round]);
 
-  return state;
+  const refresh = useCallback(() => setRound((current) => current + 1), []);
+  return [state, refresh];
 }

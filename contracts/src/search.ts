@@ -86,7 +86,3 @@ export const SessionSnapshotResponse = z.strictObject({
   fromEarlierVisit: z.boolean(),
 });
 export type SessionSnapshotResponse = z.infer<typeof SessionSnapshotResponse>;
-
-/** Body of `POST /v1/text-reading`, and the state it returns. */
-export const TextReading = z.strictObject({ paused: z.boolean() });
-export type TextReading = z.infer<typeof TextReading>;

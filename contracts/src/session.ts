@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { appRefShape } from "./app-ref.js";
 import { EpochMs } from "./epoch-ms.js";
 
 /**
@@ -14,7 +15,7 @@ import { EpochMs } from "./epoch-ms.js";
  */
 export const Session = z.strictObject({
   id: z.int().positive(),
-  app: z.string().nullable(),
+  ...appRefShape,
   title: z.string(),
   start: EpochMs,
   end: EpochMs,

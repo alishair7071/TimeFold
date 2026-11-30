@@ -3,15 +3,23 @@
  * Everything with real logic lives in core, which runs fine without any of this.
  */
 import { join } from "node:path";
-import type { UiBridgeData } from "@timefold/contracts";
-import { app, dialog, ipcMain, type Tray } from "electron";
-import { createAppTray } from "./app-tray";
-import { BRIDGE_CHANNEL, HIDE_WINDOW_CHANNEL } from "./bridge-channel";
+import { DEFAULT_HOTKEY, Hotkey, type UiBridgeData } from "@timefold/contracts";
+import { app, dialog, ipcMain } from "electron";
+import { createAppTray, type AppTray } from "./app-tray";
+import {
+  BRIDGE_CHANNEL,
+  GET_LOGIN_ITEM_CHANNEL,
+  HIDE_WINDOW_CHANNEL,
+  SET_HOTKEY_CHANNEL,
+  SET_LOGIN_ITEM_CHANNEL,
+} from "./bridge-channel";
+import { createCoreClient, type CoreClient } from "./core-client";
 import { startCore, type RunningCore } from "./core-process";
-import { registerGlobalHotkey, unregisterGlobalHotkeys } from "./global-hotkey";
+import { GlobalHotkey } from "./global-hotkey";
+import { HIDDEN_ARGUMENT, readLoginItem, writeLoginItem } from "./login-item";
 import { createMainWindow, type MainWindow } from "./main-window";
+import { watchRecordingStatus, type RecordingStatus } from "./recording-status";
 import { loadShellConfig } from "./shell-config";
-import { createTextReadingControl, type TextReadingControl } from "./text-reading-control";
 import { createShellLogger, type ShellLogger } from "./shell-logger";
 import { registerUiScheme, serveUi } from "./ui-protocol";
 
@@ -28,7 +36,9 @@ if (!app.requestSingleInstanceLock()) {
 let core: RunningCore | null = null;
 let window: MainWindow | null = null;
 // Module scope so the tray icon is never garbage-collected (it would vanish).
-let tray: Tray | null = null;
+let tray: AppTray | null = null;
+let hotkey: GlobalHotkey | null = null;
+let recording: RecordingStatus | null = null;
 let quitting = false;
 
 async function start(): Promise<void> {
@@ -44,38 +54,55 @@ async function start(): Promise<void> {
   }
   core.onUnexpectedExit((reason) => fail(log, "TimeFold's background service stopped.", reason));
 
+  const { apiBaseUrl, token } = core.handshake;
+  const client = createCoreClient(core.handshake);
+
   // Before the window loads, so the page's first read already has the status.
-  const hotkey = registerGlobalHotkey(() => window?.toggleSearch(), log);
-  const bridge: UiBridgeData = {
-    apiBaseUrl: core.handshake.apiBaseUrl,
-    token: core.handshake.token,
-    hotkey,
-  };
+  const shortcut = new GlobalHotkey(() => window?.toggleSearch(), log);
+  hotkey = shortcut;
+  shortcut.start(await savedHotkey(client, log));
   ipcMain.on(BRIDGE_CHANNEL, (event) => {
+    const bridge: UiBridgeData = { apiBaseUrl, token, hotkey: shortcut.status };
     event.returnValue = bridge;
   });
   ipcMain.on(HIDE_WINDOW_CHANNEL, () => window?.hide());
-  if (config.ui.distDir !== undefined) serveUi(config.ui.distDir, bridge.apiBaseUrl);
+  // The page is our own, but what arrives is checked all the same.
+  ipcMain.handle(SET_HOTKEY_CHANNEL, (_event, value: unknown) =>
+    shortcut.change(Hotkey.parse(value)),
+  );
+  ipcMain.handle(GET_LOGIN_ITEM_CHANNEL, () => readLoginItem());
+  ipcMain.handle(SET_LOGIN_ITEM_CHANNEL, (_event, value: unknown) =>
+    writeLoginItem(value === true),
+  );
+  if (config.ui.distDir !== undefined) serveUi(config.ui.distDir, apiBaseUrl);
 
   const icon = join(app.getAppPath(), "assets", "tray-icon.ico");
   window = createMainWindow({
     url: config.ui.url,
     preload: join(import.meta.dirname, "preload.cjs"),
     icon: join(app.getAppPath(), "assets", "app-icon.ico"),
+    startHidden: process.argv.includes(HIDDEN_ARGUMENT),
   });
-  let textReading: TextReadingControl;
-  try {
-    textReading = await createTextReadingControl(core.handshake, log);
-  } catch (error) {
-    fail(log, "TimeFold's background service did not answer.", error);
-    return;
-  }
-  tray = createAppTray({
-    icon,
-    textReading,
-    onToggle: () => window?.toggle(),
-    onQuit: () => app.quit(),
+
+  const tell = (what: string, change: Promise<unknown>): void => {
+    // Then the menu shows the state core really has, so nobody believes a pause
+    // that didn't happen.
+    change
+      .catch((error: unknown) => {
+        log.error(`could not ${what}`, { error: String(error) });
+      })
+      .finally(() => void recording?.refresh());
+  };
+  tray = createAppTray(icon, {
+    open: () => window?.show(),
+    toggle: () => window?.toggle(),
+    pause: (durationMs) => tell("pause", client.pause(durationMs)),
+    resume: () => tell("resume", client.resume()),
+    setTextReading: (enabled) =>
+      tell("switch text reading", client.changeSettings({ textReadingEnabled: enabled })),
+    quit: () => app.quit(),
   });
+  recording = watchRecordingStatus(client, (status) => tray?.update(status), log);
 
   app.on("second-instance", () => window?.show());
 }
@@ -91,11 +118,22 @@ app.on("before-quit", (event) => {
   quitting = true;
   event.preventDefault();
   window?.allowClose();
+  recording?.stop();
   tray?.destroy();
   // Here, not in will-quit: app.exit() below skips that event.
-  unregisterGlobalHotkeys();
+  hotkey?.stop();
   void (core?.stop() ?? Promise.resolve()).finally(() => app.exit(0));
 });
+
+/** Settings that can't be read are the Settings page's problem, not the hotkey's. */
+async function savedHotkey(client: CoreClient, log: ShellLogger): Promise<Hotkey> {
+  try {
+    return (await client.settings()).settings.hotkey;
+  } catch (error) {
+    log.warn("using the default hotkey", { error: String(error) });
+    return DEFAULT_HOTKEY;
+  }
+}
 
 function fail(log: ShellLogger, message: string, detail: unknown): void {
   log.error(message, { detail });

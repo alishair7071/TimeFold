@@ -21,6 +21,7 @@ def _focus(**overrides: object) -> CaptureEvent:
         "app": "chrome.exe",
         "exe_path": CHROME_PATH,
         "title": "TimeFold",
+        "excluded": False,
     }
     fields.update(overrides)
     return CaptureEvent(FocusEvent.model_validate(fields))
@@ -41,6 +42,7 @@ def test_writes_exactly_one_utf8_json_line() -> None:
         "app": "chrome.exe",
         "exe_path": CHROME_PATH,
         "title": "Café 🦊\nsecond line",
+        "excluded": False,
     }
 
 
@@ -66,7 +68,7 @@ def test_presence_events_are_a_bare_timestamp() -> None:
         {"ts": -1},
         {"ts": 1.5},
         {"pid": "4120x"},
-        {"title": None},
+        {"title": 42},
         {"exe_path": 42},
         {"extra": True},
     ],

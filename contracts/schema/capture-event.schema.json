@@ -49,9 +49,16 @@
           "maximum": 9007199254740991
         },
         "pid": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "app": {
           "type": [
@@ -66,7 +73,13 @@
           ]
         },
         "title": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "excluded": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -76,7 +89,8 @@
         "pid",
         "app",
         "exe_path",
-        "title"
+        "title",
+        "excluded"
       ],
       "additionalProperties": false,
       "description": "The foreground window changed."

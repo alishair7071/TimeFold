@@ -21,15 +21,16 @@ Every source only puts a small signal on one queue ([raw_signals.py](src/timefol
 
 ```sh
 cd capture
-.venv\Scripts\python -m timefold_capture --config-dir C:\temp\tf
+.venv\Scripts\python -m timefold_capture --config-dir C:\temp\tf --standalone
 ```
 
-Switch between windows and watch events scroll by. Logs go to `C:\temp\tf\logs\capture.log`, and warnings also go to stderr. To stop it, press Ctrl+C, or Ctrl+Z then Enter (end of stdin).
+`--standalone` records without waiting for core's config, so **nothing is excluded, not even password managers**. Switch between windows and watch events scroll by. Logs go to `C:\temp\tf\logs\capture.log`, and warnings also go to stderr. To stop it, press Ctrl+C, or Ctrl+Z then Enter (end of stdin).
 
 ## Rules that keep it working
 
 - **stdout is a protocol.** Only `event_writer.py` writes to it. `print()` is banned by ruff.
-- **stdin end-of-file means "your parent died".** That's how capture never outlives core ([parent_watchdog.py](src/timefold_capture/parent_watchdog.py)).
+- **stdin carries core's messages** (`config`, `pause`, `resume`, `refocus`), and its end means "your parent died" ([control_reader.py](src/timefold_capture/control_reader.py)). Nothing is recorded before the first `config`.
+- **An excluded app is never named**: not by title, path or process id ([recording_rules.py](src/timefold_capture/recording_rules.py)).
 - **The five Win32 pitfalls** (message pump, callback lifetime, never raise in a callback, lookups that fail, message-only windows missing broadcasts) are explained where they occur in [event_pump.py](src/timefold_capture/event_pump.py), [window_resolver.py](src/timefold_capture/window_resolver.py) and [system_events_window.py](src/timefold_capture/system_events_window.py).
 
 ## Checks

@@ -1,4 +1,4 @@
-import { ROLLUP_TOP_APPS, type RollupsResponse } from "@timefold/contracts";
+import { appKey, ROLLUP_TOP_APPS, type AppRef, type RollupsResponse } from "@timefold/contracts";
 import { MIN_SESSION_MS, type EventStore, type IntervalTotals } from "@timefold/storage";
 
 /** A 60-day picker plus a few months of hour charts. Each entry is about 1 KB. */
@@ -19,8 +19,8 @@ const MAX_CACHED_INTERVALS = 4_000;
  * - The key is the interval's two boundaries. All apps are kept per interval;
  *   the top apps are chosen afterwards, because they depend on the whole request.
  *
- * PHASE 6: retention deletes events. It must call clear() when it does, or the
- * day picker will keep showing days whose data is gone.
+ * Deleting history calls clear(), or the day picker would keep showing days
+ * whose data is gone.
  */
 export class RollupService {
   readonly #store: Pick<EventStore, "rollup">;
@@ -33,21 +33,25 @@ export class RollupService {
   rollup(boundaries: readonly number[], now: number): RollupsResponse {
     const intervals = this.#intervals(boundaries, now);
 
-    const totals = new Map<string | null, number>();
+    const totals = new Map<string, { ref: AppRef; activeMs: number }>();
     for (const { apps } of intervals) {
-      for (const { app, activeMs } of apps) totals.set(app, (totals.get(app) ?? 0) + activeMs);
+      for (const { app, excluded, activeMs } of apps) {
+        const ref = { app, excluded };
+        const total = totals.get(appKey(ref));
+        if (total === undefined) totals.set(appKey(ref), { ref, activeMs });
+        else total.activeMs += activeMs;
+      }
     }
-    const topApps = [...totals]
-      .sort(([a, aMs], [b, bMs]) => bMs - aMs || (a ?? "").localeCompare(b ?? ""))
-      .slice(0, ROLLUP_TOP_APPS)
-      .map(([app]) => app);
-    const isTop = new Set(topApps);
+    const top = [...totals]
+      .sort(([a, { activeMs: aMs }], [b, { activeMs: bMs }]) => bMs - aMs || a.localeCompare(b))
+      .slice(0, ROLLUP_TOP_APPS);
+    const topKeys = new Set(top.map(([key]) => key));
 
     return {
-      topApps,
+      topApps: top.map(([, { ref }]) => ref),
       intervals: intervals.map(({ from, to, sessionCount, apps }) => {
         const activeMs = sum(apps);
-        const named = apps.filter(({ app }) => isTop.has(app));
+        const named = apps.filter((app) => topKeys.has(appKey(app)));
         return { from, to, activeMs, sessionCount, apps: named, otherMs: activeMs - sum(named) };
       }),
     };

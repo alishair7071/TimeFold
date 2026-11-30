@@ -1,12 +1,18 @@
 import {
+  AppsResponse,
   EventsResponse,
+  HistoryDeletionResponse,
+  PauseResponse,
   RollupsResponse,
   SearchResponse,
   SessionSnapshotResponse,
   SessionsResponse,
+  SettingsDocument,
   SnapshotResponse,
   StatusResponse,
+  StorageUsage,
   SummaryResponse,
+  type HistoryDeletion,
   type UiBridge,
 } from "@timefold/contracts";
 import type { TimeRange } from "./local-time";
@@ -37,9 +43,32 @@ export interface ApiClient {
   fetchSessionSnapshot(sessionId: number, signal: AbortSignal): Promise<SessionSnapshotResponse>;
   /** The app's own icon as PNG, or null if it has none. */
   fetchAppIcon(app: string): Promise<Blob | null>;
+  /** The apps used in the last 90 days. */
+  fetchApps(): Promise<AppsResponse>;
+  fetchSettings(): Promise<SettingsDocument>;
+  /** Rejects with an HttpError of status 409 if they changed meanwhile. */
+  saveSettings(document: SettingsDocument): Promise<SettingsDocument>;
+  resetSettings(): Promise<SettingsDocument>;
+  fetchStorage(): Promise<StorageUsage>;
+  /** `null`: until resumed. */
+  pause(durationMs: number | null): Promise<PauseResponse>;
+  resume(): Promise<PauseResponse>;
+  deleteHistory(deletion: HistoryDeletion): Promise<HistoryDeletionResponse>;
+}
+
+export class HttpError extends Error {
+  readonly status: number;
+
+  constructor(path: string, status: number) {
+    super(`${path}: HTTP ${String(status)}`);
+    this.name = "HttpError";
+    this.status = status;
+  }
 }
 
 interface RequestOptions {
+  /** Default: POST with a body, GET without. */
+  method?: "POST" | "PUT";
   body?: unknown;
   signal?: AbortSignal;
 }
@@ -53,7 +82,7 @@ export function createApiClient(bridge: UiBridge): ApiClient {
   async function request<T>(
     path: string,
     schema: { parse: (data: unknown) => T },
-    { body, signal }: RequestOptions = {},
+    { method, body, signal }: RequestOptions = {},
   ): Promise<T> {
     // apiBaseUrl comes verbatim from core's handshake, so the Host header the
     // browser sends matches exactly what core's guard expects.
@@ -62,12 +91,13 @@ export function createApiClient(bridge: UiBridge): ApiClient {
         Authorization: `Bearer ${bridge.token}`,
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
-      ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+      method: method ?? (body === undefined ? "GET" : "POST"),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       ...(signal === undefined ? {} : { signal }),
     });
     if (!response.ok) {
       // The path without its query: what you searched for stays out of messages.
-      throw new Error(`${path.split("?")[0] ?? path}: HTTP ${String(response.status)}`);
+      throw new HttpError(path.split("?")[0] ?? path, response.status);
     }
     return schema.parse(await response.json());
   }
@@ -97,8 +127,18 @@ export function createApiClient(bridge: UiBridge): ApiClient {
       const response = await fetch(`${bridge.apiBaseUrl}/v1/app-icon${query({ app })}`, {
         headers: { Authorization: `Bearer ${bridge.token}` },
       });
-      if (!response.ok) throw new Error(`/v1/app-icon: HTTP ${String(response.status)}`);
+      if (!response.ok) throw new HttpError("/v1/app-icon", response.status);
       return response.status === 204 ? null : response.blob();
     },
+    fetchApps: () => request("/v1/apps", AppsResponse),
+    fetchSettings: () => request("/v1/settings", SettingsDocument),
+    saveSettings: (document) =>
+      request("/v1/settings", SettingsDocument, { method: "PUT", body: document }),
+    resetSettings: () => request("/v1/settings/reset", SettingsDocument, { method: "POST" }),
+    fetchStorage: () => request("/v1/storage", StorageUsage),
+    pause: (durationMs) => request("/v1/pause", PauseResponse, { body: { durationMs } }),
+    resume: () => request("/v1/resume", PauseResponse, { method: "POST" }),
+    deleteHistory: (deletion) =>
+      request("/v1/history/delete", HistoryDeletionResponse, { body: deletion }),
   };
 }

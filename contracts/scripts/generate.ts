@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
-import { CaptureEvent } from "../src/index.js";
+import { CaptureControl, CaptureEvent } from "../src/index.js";
 
 export const CONTRACTS_ROOT = resolve(import.meta.dirname, "..");
 
@@ -22,6 +22,8 @@ export const CONTRACTS_ROOT = resolve(import.meta.dirname, "..");
 export const GENERATED_FILES = {
   captureSchema: "schema/capture-event.schema.json",
   capturePython: "py/timefold_contracts/capture_event.py",
+  controlSchema: "schema/capture-control.schema.json",
+  controlPython: "py/timefold_contracts/capture_control.py",
 } as const;
 
 const PYTHON_HEADER =
@@ -29,13 +31,29 @@ const PYTHON_HEADER =
   "# Regenerate with: pnpm --filter @timefold/contracts generate";
 
 export function generate(outRoot: string): void {
-  const schemaPath = join(outRoot, GENERATED_FILES.captureSchema);
-  const pythonPath = join(outRoot, GENERATED_FILES.capturePython);
+  const { captureSchema, capturePython, controlSchema, controlPython } = GENERATED_FILES;
+  generateOne(
+    { schema: CaptureEvent, className: "CaptureEvent" },
+    join(outRoot, captureSchema),
+    join(outRoot, capturePython),
+  );
+  generateOne(
+    { schema: CaptureControl, className: "CaptureControl" },
+    join(outRoot, controlSchema),
+    join(outRoot, controlPython),
+  );
+}
+
+function generateOne(
+  contract: { schema: z.ZodType; className: string },
+  schemaPath: string,
+  pythonPath: string,
+): void {
   mkdirSync(dirname(schemaPath), { recursive: true });
   mkdirSync(dirname(pythonPath), { recursive: true });
 
-  // io: "output" describes the parsed shape, which is what capture emits.
-  const schema = z.toJSONSchema(CaptureEvent, { io: "output" });
+  // io: "output" describes the parsed shape, which is what goes over the pipe.
+  const schema = z.toJSONSchema(contract.schema, { io: "output" });
   writeFileSync(schemaPath, `${JSON.stringify(schema, null, 2)}\n`);
 
   const codegen = join(CONTRACTS_ROOT, "py", ".venv", "Scripts", "datamodel-codegen.exe");
@@ -65,7 +83,7 @@ export function generate(outRoot: string): void {
       "--disable-timestamp",
       "--collapse-root-models",
       "--class-name",
-      "CaptureEvent",
+      contract.className,
       // Pinned explicitly: the tool's default formatter is changing, and a silent
       // default change would make check:generated fail for no schema change.
       "--formatters",

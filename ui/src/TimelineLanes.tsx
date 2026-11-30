@@ -1,3 +1,4 @@
+import { appKey, type AppRef } from "@timefold/contracts";
 import { memo, type MouseEvent } from "react";
 import { identifyApp, type AppTone } from "./app-identity";
 import { AppTile } from "./components/AppTile";
@@ -33,7 +34,7 @@ interface TimelineLanesProps {
   lanes: Lane[];
   range: TimeRange;
   hours: readonly number[];
-  onSelect: (ts: number, app: string | null) => void;
+  onSelect: (ts: number, app: AppRef) => void;
 }
 
 /**
@@ -65,7 +66,7 @@ export const TimelineLanes = memo(function TimelineLanes({
       <div className="flex flex-col gap-2.5">
         {lanes.map((lane) => (
           <LaneRow
-            key={lane.app === null ? "other-lane" : `app:${lane.app.name ?? ""}`}
+            key={lane.app === null ? "other-lane" : appKey(lane.app)}
             lane={lane}
             range={range}
             onSelect={onSelect}
@@ -83,9 +84,9 @@ function LaneRow({
 }: {
   lane: Lane;
   range: TimeRange;
-  onSelect: (ts: number, app: string | null) => void;
+  onSelect: (ts: number, app: AppRef) => void;
 }) {
-  const app = lane.app === null ? null : identifyApp(lane.app.name);
+  const app = lane.app === null ? null : identifyApp(lane.app);
   const isLabelled = ({ start, end }: Block): boolean =>
     percentOf(range, end) - percentOf(range, start) >= LABEL_PERCENT;
 
@@ -108,7 +109,7 @@ function LaneRow({
             <span className="size-2 rounded-[3px] bg-app-other" />
           </span>
         ) : (
-          <AppTile app={lane.app.name} size="sm" />
+          <AppTile app={lane.app} size="sm" />
         )}
         <span className="truncate">{app?.name ?? "Other"}</span>
       </p>

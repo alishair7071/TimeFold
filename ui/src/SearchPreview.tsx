@@ -1,6 +1,6 @@
 import type { SearchResult } from "@timefold/contracts";
 import { useCallback, useEffect, useRef } from "react";
-import { identifyApp } from "./app-identity";
+import { identifyApp, namedApp } from "./app-identity";
 import { Card } from "./components/Card";
 import { HighlightedText } from "./components/HighlightedText";
 import type { ApiClient } from "./create-api-client";
@@ -43,7 +43,7 @@ export function SearchPreview({ api, result, query, onShowInTimeline }: SearchPr
         {title.text === "" ? "Untitled window" : title.text}
       </p>
       <p className="mt-0.5 text-body text-ink-secondary">
-        {identifyApp(app).name} · {formatDate(ts)}, {formatTime(ts)}
+        {identifyApp(namedApp(app)).name} · {formatDate(ts)}, {formatTime(ts)}
       </p>
       {session === null && (
         <p className="mt-2 text-meta text-ink-muted">

@@ -1,6 +1,9 @@
 import type { StoredEvent } from "@timefold/contracts";
 import {
+  CirclePause,
+  CirclePlay,
   Coffee,
+  Eraser,
   Lock,
   LockOpen,
   Moon,
@@ -63,11 +66,12 @@ function EventRow({ event }: { event: StoredEvent }) {
 
   switch (event.type) {
     case "focus": {
-      const app = identifyApp(event.app);
+      const app = identifyApp(event);
+      const title = event.excluded ? "Excluded: not recorded" : event.title;
       return (
         <li className="flex items-center gap-5 rounded-control px-2 py-3 hover:bg-page">
           {time}
-          <AppTile app={event.app} />
+          <AppTile app={event} />
           <div className="min-w-0">
             <p
               className="truncate text-card-title font-semibold"
@@ -75,8 +79,8 @@ function EventRow({ event }: { event: StoredEvent }) {
             >
               {app.name}
             </p>
-            <p className="truncate text-body text-ink-secondary" title={event.title}>
-              {event.title === "" ? "Untitled window" : event.title}
+            <p className="truncate text-body text-ink-secondary" title={title ?? undefined}>
+              {title === null || title === "" ? "Untitled window" : title}
             </p>
           </div>
         </li>
@@ -106,6 +110,14 @@ function EventRow({ event }: { event: StoredEvent }) {
       return <MarkerRow time={time} icon={Moon} label="Went to sleep" />;
     case "system_resume":
       return <MarkerRow time={time} icon={Sun} label="Woke up" />;
+    case "capture_paused":
+      return <MarkerRow time={time} icon={CirclePause} label="Recording paused by you" />;
+    case "capture_resumed":
+      return <MarkerRow time={time} icon={CirclePlay} label="Recording resumed" />;
+    case "history_gap_start":
+      return <MarkerRow time={time} icon={Eraser} label="Deleted from here" />;
+    case "history_gap_end":
+      return <MarkerRow time={time} icon={Eraser} label="Deleted up to here" />;
     case "capture_started":
       return (
         <MarkerRow time={time} icon={Play} label={`Capture started (pid ${String(event.pid)})`} />

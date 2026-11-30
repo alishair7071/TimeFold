@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { appRefShape } from "./app-ref.js";
 import { EpochMs } from "./epoch-ms.js";
 import { Session } from "./session.js";
 
 export const AppTotal = z.strictObject({
-  /** Executable file name; null groups sessions whose process couldn't be read. */
-  app: z.string().nullable(),
+  /** All private apps are one entry, and so are all that Windows wouldn't name. */
+  ...appRefShape,
   activeMs: z.int().nonnegative(),
   sessionCount: z.int().positive(),
 });

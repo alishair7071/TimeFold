@@ -1,4 +1,11 @@
-import type { NewEvent, Session, StoredEvent, SummaryResponse } from "@timefold/contracts";
+import type {
+  AppRef,
+  NewEvent,
+  Pause,
+  Session,
+  StoredEvent,
+  SummaryResponse,
+} from "@timefold/contracts";
 
 /** Keyset cursor: "events strictly older than this one", ordered by (ts, id). */
 export interface EventCursor {
@@ -88,7 +95,25 @@ export interface IntervalTotals {
   to: number;
   sessionCount: number;
   /** Every app, largest first. Never truncated: the caller decides what to name. */
-  apps: { app: string | null; activeMs: number }[];
+  apps: (AppRef & { activeMs: number })[];
+}
+
+/** The settings as stored: JSON that core has yet to validate. */
+export interface StoredSettings {
+  document: string;
+  revision: number;
+}
+
+/**
+ * Another connection is writing. Nothing was written; try again in a moment.
+ * Writes never wait for it themselves: better-sqlite3 is synchronous, so waiting
+ * would freeze everything else core does.
+ */
+export class StoreBusyError extends Error {
+  constructor(cause: unknown) {
+    super("another connection is writing to the database", { cause });
+    this.name = "StoreBusyError";
+  }
 }
 
 export interface RunStart {
@@ -98,9 +123,11 @@ export interface RunStart {
 }
 
 /**
- * Everything core needs from persistence. Core depends on this interface, never
- * on better-sqlite3, so swapping the engine means one new class, not edits
- * across core.
+ * Everything core needs from persistence, except deleting (HistoryMaintenance).
+ * Core depends on this interface, never on better-sqlite3, so swapping the engine
+ * means one new class, not edits across core.
+ *
+ * Every method that writes may throw StoreBusyError.
  */
 export interface EventStore {
   /**
@@ -148,6 +175,21 @@ export interface EventStore {
   markRunAlive(runId: number, now: number): void;
   /** Clean stop. */
   finishRun(runId: number, now: number): void;
+
+  /** Null before they were ever saved. */
+  settings(): StoredSettings | null;
+  /** Returns the new revision, or null if `expected` isn't the current one. */
+  saveSettings(document: string, expected: number): number | null;
+  /** The pause under way, also one from before a restart. */
+  pause(): Pause | null;
+  setPause(pause: Pause | null): void;
+
+  /** Whether any activity was ever recorded (and not deleted). */
+  hasActivity(): boolean;
+  /** When the first activity still kept happened. */
+  oldestActivityAt(): number | null;
+  /** Size of the database file. */
+  databaseBytes(): number;
 
   /** Checkpoints the WAL and closes the connection. The store is unusable afterwards. */
   close(): void;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AppRef, appRefShape } from "./app-ref.js";
 import { EpochMs } from "./epoch-ms.js";
 import { MAX_RANGE_MS } from "./time-range.js";
 
@@ -35,7 +36,7 @@ export const RollupInterval = z.strictObject({
   /** Sessions overlapping this interval. One crossing a boundary counts on both sides. */
   sessionCount: z.int().nonnegative(),
   /** This interval's time for each of the response's `topApps` it contains. */
-  apps: z.array(z.strictObject({ app: z.string().nullable(), activeMs: z.int().positive() })),
+  apps: z.array(z.strictObject({ ...appRefShape, activeMs: z.int().positive() })),
   otherMs: z.int().nonnegative(),
 });
 export type RollupInterval = z.infer<typeof RollupInterval>;
@@ -45,7 +46,7 @@ export type RollupInterval = z.infer<typeof RollupInterval>;
  * means the same thing in every interval.
  */
 export const RollupsResponse = z.strictObject({
-  topApps: z.array(z.string().nullable()).max(ROLLUP_TOP_APPS),
+  topApps: z.array(AppRef).max(ROLLUP_TOP_APPS),
   intervals: z.array(RollupInterval),
 });
 export type RollupsResponse = z.infer<typeof RollupsResponse>;

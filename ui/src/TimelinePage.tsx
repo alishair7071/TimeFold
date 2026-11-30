@@ -1,4 +1,4 @@
-import type { Session, UiBridge } from "@timefold/contracts";
+import type { AppRef, Session, UiBridge } from "@timefold/contracts";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Card } from "./components/Card";
@@ -67,7 +67,7 @@ export function TimelinePage({
 
   const sessions = data?.sessions;
   const selectInApp = useCallback(
-    (clicked: number, app: string | null): void => {
+    (clicked: number, app: AppRef): void => {
       select((sessions === undefined ? null : momentOfApp(sessions, app, clicked)) ?? clicked);
     },
     [select, sessions],

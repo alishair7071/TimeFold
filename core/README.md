@@ -41,7 +41,12 @@ Stop it with Ctrl+C, or by closing its stdin.
 | `GET /v1/search?q=&from=&to=&app=&cursor=&limit=`       | One result per session, best first. At least three characters of a word.                                                                              |
 | `GET /v1/snapshots/:id?q=`                              | A captured text, with the words of `q` marked.                                                                                                        |
 | `GET /v1/sessions/:id/snapshot`                         | The newest text of a session.                                                                                                                         |
-| `GET` / `POST /v1/text-reading`                         | Whether reading text is paused, and the switch.                                                                                                       |
+| `GET` / `PUT /v1/settings`                              | All settings and their revision. 409 if they changed since that revision, 400 for anything unknown or invalid.                                        |
+| `POST /v1/settings/reset`                               | Back to the defaults, only when the saved settings can't be read.                                                                                     |
+| `POST /v1/pause`, `POST /v1/resume`                     | Body `{ durationMs }`, null for "until resumed". The state is in `/v1/status`.                                                                        |
+| `POST /v1/history/delete`                               | The last so many ms, one excluded app, or everything. Answers once none of it can be seen.                                                            |
+| `GET /v1/storage`                                       | Size, limit, what it is used for, the oldest activity kept.                                                                                           |
+| `GET /v1/apps`                                          | The apps used in the last 90 days.                                                                                                                    |
 | `GET /v1/stream`                                        | Server-Sent Events: `changed` with a time range after each stored batch.                                                                              |
 
 Every request needs `Authorization: Bearer <token>`. The `Host` header must be exactly `127.0.0.1:PORT`, and any `Origin` must be on the allowlist.
@@ -54,6 +59,8 @@ Every request needs `Authorization: Bearer <token>`. The `Host` header must be e
 - **Capture is restarted when it dies**, with backoff. Core gives up after more than 5 crashes in a minute.
 - **Core brackets every capture process** with `capture_started` and `capture_stopped` events, so a dead capture ends the open session at once.
 - **Writes are batched** ([event-batcher.ts](src/event-batcher.ts)): every 500 events or 2 s (500 ms while the UI is listening), and on shutdown. A failed batch is retried once, then logged as lost with its size.
-- **Rollups of past intervals are cached** ([rollup-service.ts](src/rollup-service.ts)), and forgotten when an event dated inside or before them is stored. Retention (phase 6) must clear the cache.
+- **Deleting happens in a worker thread** ([maintenance/](src/maintenance/)), on startup, hourly and when you ask. Core's own writes go first. See [ADR 11](../docs/adr/0011-deleting-history-in-a-worker-thread.md).
+- **Settings, exclusions and pauses**: [ADR 12](../docs/adr/0012-settings-and-the-control-channel.md). [event-gate.ts](src/event-gate.ts) has the last word on what is stored.
+- **Rollups of past intervals are cached** ([rollup-service.ts](src/rollup-service.ts)), and forgotten when an event dated inside or before them is stored. Deleting history clears the cache.
 - **Streams end before the server closes** on shutdown, or the server would wait for them forever. See [ADR 8](../docs/adr/0008-rollups-and-change-stream.md).
 - **Each run is recorded** in storage's `runs` table and refreshed every 30 s ([run-heartbeat.ts](src/run-heartbeat.ts)). If core is killed, the next start writes the missing `capture_stopped`. See [ADR 7](../docs/adr/0007-durations-computed-on-read.md).

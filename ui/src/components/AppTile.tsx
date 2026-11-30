@@ -1,3 +1,5 @@
+import type { AppRef } from "@timefold/contracts";
+import { EyeOff } from "lucide-react";
 import { identifyApp, type AppTone } from "../app-identity";
 import { useAppIcon } from "../use-app-icon";
 
@@ -18,8 +20,8 @@ const SIZE = {
  * The app's own logo on a quiet square. Its initials while the logo loads, and
  * for programs that have none. Decorative: the app's name is always next to it.
  */
-export function AppTile({ app, size = "md" }: { app: string | null; size?: keyof typeof SIZE }) {
-  const icon = useAppIcon(app);
+export function AppTile({ app, size = "md" }: { app: AppRef; size?: keyof typeof SIZE }) {
+  const icon = useAppIcon(app.app);
   const { box, icon: iconSize } = SIZE[size];
   if (icon !== null) {
     return (
@@ -34,7 +36,7 @@ export function AppTile({ app, size = "md" }: { app: string | null; size?: keyof
   const { initials, tone } = identifyApp(app);
   return (
     <span aria-hidden className={`grid shrink-0 place-items-center font-bold ${box} ${TONE[tone]}`}>
-      {initials}
+      {app.excluded ? <EyeOff size={size === "sm" ? 13 : 18} strokeWidth={2} /> : initials}
     </span>
   );
 }

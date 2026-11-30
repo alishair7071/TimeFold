@@ -7,7 +7,10 @@ Thread layout:
   idle-monitor     polls for keyboard/mouse inactivity every 5 s
   event-worker     resolves windows and writes events to stdout
   text-reader      talks to the text reader, a separate process (text_reader.py)
-  parent-watchdog  blocks on stdin; EOF means the parent died
+  control-reader   reads core's messages from stdin; EOF means the parent died
+
+Nothing is hooked or recorded before core's first config message: until then
+there is no telling which apps you excluded.
 
 The pump is deliberately not on the main thread. GetMessageW blocks inside C,
 where Python can't deliver Ctrl+C, so a pump on the main thread would make the
@@ -27,16 +30,15 @@ from types import TracebackType
 from timefold_capture.app_icon import icon_png
 from timefold_capture.capture_config import parse_config
 from timefold_capture.capture_logging import configure_logging
+from timefold_capture.control_reader import ControlReader
 from timefold_capture.event_pump import EventPump
-from timefold_capture.event_worker import EventWorker, TextCapture
+from timefold_capture.event_worker import EventWorker
 from timefold_capture.event_writer import EventWriter
 from timefold_capture.idle_monitor import IdleMonitor
-from timefold_capture.parent_watchdog import ParentWatchdog
 from timefold_capture.raw_signals import PresenceChanged, now_ms, signals
 from timefold_capture.system_events_window import session_is_locked
 from timefold_capture.text_reader import run_text_reader
 from timefold_capture.text_reader_client import TextReaderClient
-from timefold_capture.text_reading_switch import TextReadingSwitch
 
 log = logging.getLogger("timefold_capture")
 
@@ -55,6 +57,17 @@ def print_icon(exe_path: str) -> int:
         return _EXIT_NO_ICON
     sys.stdout.buffer.write(png)
     return 0
+
+
+def wait_for_config(control: ControlReader, stop: threading.Event) -> bool:
+    """False if capture should end instead."""
+    try:
+        # In short waits, so that Ctrl+C arrives.
+        while not control.configured.wait(0.5):
+            pass
+    except KeyboardInterrupt:
+        return False
+    return not stop.is_set()
 
 
 def main() -> int:
@@ -88,6 +101,11 @@ def main() -> int:
 
     started_at = now_ms()
 
+    control = ControlReader(sys.stdin.fileno(), stop.set)
+    control.start()
+    if not config.standalone and not wait_for_config(control, stop):
+        return 0
+
     # Lock notifications only report changes. If we start (or restart after a
     # crash) while the machine is locked, say so first, so the lock screen's
     # own focus event isn't counted as activity. Queued before the pump starts,
@@ -110,12 +128,11 @@ def main() -> int:
         EventWriter(sys.stdout.buffer),
         stop,
         stop.set,
-        TextCapture(reader, TextReadingSwitch(config.config_dir)),
+        reader,
     )
     worker.start()
     idle = IdleMonitor(stop, started_at)
     idle.start()
-    ParentWatchdog(sys.stdin.fileno(), stop.set).start()
 
     try:
         while not stop.wait(0.5):

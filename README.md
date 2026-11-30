@@ -2,7 +2,7 @@
 
 A Windows desktop app that records a searchable history of what you do on your computer. Everything stays on your machine.
 
-**Phase 4** (this code): an installable tray app that records which window is in front, when you go idle, lock the screen or sleep the machine, and the text visible on pages you stay on. Home shows accurate per-app time, the Timeline shows any moment of your past, and Search finds a moment by the words that were on screen. **Ctrl+Alt+T** opens Search from anywhere.
+**Phase 5, stage A** (this code): an installable tray app that records which window is in front, when you go idle, lock the screen or sleep the machine, and the text visible on pages you stay on. Home shows accurate per-app time, the Timeline shows any moment of your past, and Search finds a moment by the words that were on screen. Settings decide what is recorded and how long it is kept, recording can be paused, and history can be deleted. **Ctrl+Alt+T** opens Search from anywhere.
 
 ## Layers
 

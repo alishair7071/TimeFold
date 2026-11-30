@@ -1,9 +1,9 @@
-"""What the Win32 callbacks and the idle monitor hand to the event worker.
+"""What the Win32 callbacks and the other threads hand to the event worker.
 
-Every source of events (two WinEvent hooks, the hidden window's WndProc, the
-idle monitor, the text reader) puts a small raw signal on ONE queue, and one
-thread, the event worker, turns them into contract events. One consumer means
-stdout order is exactly the order things happened, with no locking between
+Every source (two WinEvent hooks, the hidden window's WndProc, the idle monitor,
+the text reader, core's control messages) puts a small raw signal on ONE queue,
+and one thread, the event worker, turns them into contract events. One consumer
+means stdout order is exactly the order things happened, with no locking between
 producers.
 
 Raw signals carry only what is cheap to read at the moment: a window handle,
@@ -15,6 +15,8 @@ import queue
 import time
 from dataclasses import dataclass
 from typing import Literal
+
+from timefold_contracts import ConfigControl, PauseControl, RefocusControl, ResumeControl
 
 from timefold_capture.capture_scheduler import Page
 
@@ -57,7 +59,14 @@ class TextRead:
     truncated: bool
 
 
-RawSignal = ForegroundChanged | TitleChanged | PresenceChanged | TextRead
+@dataclass(frozen=True, slots=True)
+class ControlReceived:
+    """Core said something on stdin."""
+
+    control: ConfigControl | PauseControl | ResumeControl | RefocusControl
+
+
+RawSignal = ForegroundChanged | TitleChanged | PresenceChanged | TextRead | ControlReceived
 
 # SimpleQueue.put never blocks and never raises, which is exactly what a
 # callback running inside Win32 needs.

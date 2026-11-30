@@ -2,7 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { NewEvent } from "@timefold/contracts";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { StoreBusyError } from "../src/event-store.js";
 import { SqliteEventStore } from "../src/sqlite-event-store.js";
 
 // Real SQLite file, real migrations, real queries. Every expected number below
@@ -27,7 +29,13 @@ afterEach(() => {
 });
 
 function focus(ts: number, app: string, title = app): NewEvent {
-  return { v: 1, type: "focus", ts, pid: 100, app, exe_path: `C:\\apps\\${app}`, title };
+  const exe_path = `C:\\apps\\${app}`;
+  return { v: 1, type: "focus", ts, pid: 100, app, exe_path, title, excluded: false };
+}
+
+function privateFocus(ts: number): NewEvent {
+  const nothing = { pid: null, app: null, exe_path: null, title: null };
+  return { v: 1, type: "focus", ts, ...nothing, excluded: true };
 }
 
 function mark(
@@ -104,8 +112,8 @@ describe("summarize", () => {
     const code = 10 * MIN + 10 * MIN + 9 * MIN;
     const chrome = 2 * MIN + 5 * MIN + 5 * MIN + (4 * MIN + 59 * SEC);
     expect(summary.apps).toEqual([
-      { app: "Code.exe", activeMs: code, sessionCount: 3 },
-      { app: "chrome.exe", activeMs: chrome, sessionCount: 4 },
+      { app: "Code.exe", excluded: false, activeMs: code, sessionCount: 3 },
+      { app: "chrome.exe", excluded: false, activeMs: chrome, sessionCount: 4 },
     ]);
     expect(summary.activeMs).toBe(code + chrome);
     expect(summary.appCount).toBe(2);
@@ -115,6 +123,7 @@ describe("summarize", () => {
     expect(summary.longestSession).toEqual({
       id: 17,
       app: "Code.exe",
+      excluded: false,
       title: "capture-supervisor.ts — timefold",
       start: at(80),
       end: at(90),
@@ -141,8 +150,8 @@ describe("summarize", () => {
     const summary = store.summarize({ from: at(5), to: at(30) });
     // Code 05:00–10:00, Chrome 10:00–12:00 and 20:00–25:00.
     expect(summary.apps).toEqual([
-      { app: "chrome.exe", activeMs: 7 * MIN, sessionCount: 2 },
-      { app: "Code.exe", activeMs: 5 * MIN, sessionCount: 1 },
+      { app: "chrome.exe", excluded: false, activeMs: 7 * MIN, sessionCount: 2 },
+      { app: "Code.exe", excluded: false, activeMs: 5 * MIN, sessionCount: 1 },
     ]);
     expect(summary.switchCount).toBe(1);
   });
@@ -406,6 +415,109 @@ describe("the two-second minimum", () => {
   });
 });
 
+describe("pauses you asked for", () => {
+  it("end the session, and only capture_resumed ends them", () => {
+    store.insertBatch([
+      focus(at(0), "Code.exe"),
+      { type: "capture_paused", ts: at(10) },
+      // TimeFold is restarted during the pause: capture_started must not end it.
+      { type: "capture_stopped", ts: at(12), pid: 100 },
+      { type: "capture_started", ts: at(13), pid: 101 },
+      focus(at(13), "Code.exe"),
+      { type: "capture_resumed", ts: at(25) },
+      focus(at(25), "chrome.exe"),
+    ]);
+    const sessions = store.listSessions({ from: at(0), to: at(30), limit: 10 });
+    expect(sessions.map((s) => [s.app, s.start, s.end, s.followsPrevious])).toEqual([
+      ["chrome.exe", at(25), at(30), false],
+      ["Code.exe", at(0), at(10), false],
+    ]);
+    // Also for a range that begins inside the pause.
+    expect(store.summarize({ from: at(15), to: at(20) }).activeMs).toBe(0);
+  });
+
+  it("capture_resumed ends an idle stretch capture never reported the end of", () => {
+    store.insertBatch([
+      focus(at(0), "Code.exe"),
+      mark(at(1), "idle_start"),
+      { type: "capture_paused", ts: at(2) },
+      // You came back during the pause: capture sent nothing.
+      { type: "capture_resumed", ts: at(10) },
+      focus(at(10), "Code.exe"),
+    ]);
+    expect(store.summarize({ from: at(0), to: at(12) }).activeMs).toBe(3 * MIN);
+  });
+
+  it("an idle stretch restated after the resume still counts as idle", () => {
+    store.insertBatch([
+      focus(at(0), "Code.exe"),
+      { type: "capture_paused", ts: at(2) },
+      { type: "capture_resumed", ts: at(10) },
+      mark(at(10), "idle_start"),
+      focus(at(10), "Code.exe"),
+    ]);
+    expect(store.summarize({ from: at(0), to: at(12) }).activeMs).toBe(2 * MIN);
+  });
+});
+
+describe("private apps", () => {
+  it("keep their time, apart from apps Windows wouldn't name", () => {
+    store.insertBatch([
+      focus(at(0), "Code.exe"),
+      privateFocus(at(10)),
+      { ...focus(at(20), "x"), app: null, exe_path: null } as NewEvent,
+      focus(at(25), "Code.exe"),
+    ]);
+    const range = { from: at(0), to: at(30) };
+    expect(store.summarize(range).apps).toEqual([
+      { app: "Code.exe", excluded: false, activeMs: 15 * MIN, sessionCount: 2 },
+      { app: null, excluded: true, activeMs: 10 * MIN, sessionCount: 1 },
+      { app: null, excluded: false, activeMs: 5 * MIN, sessionCount: 1 },
+    ]);
+    expect(store.rollup([range.from, range.to])[0]?.apps).toHaveLength(3);
+    const unknown = store.listSessions({ ...range, limit: 10, app: null });
+    expect(unknown.map((s) => s.start)).toEqual([at(20)]);
+    expect(store.listEvents({ limit: 3 })[2]).toEqual({
+      ...{ id: 2, type: "focus", ts: at(10), pid: null, app: null },
+      ...{ exe_path: null, title: null, excluded: true },
+    });
+  });
+});
+
+describe("a busy database", () => {
+  it("is reported at once, without waiting", () => {
+    const other = new Database(join(dir, "timefold.db"));
+    other.exec("BEGIN IMMEDIATE");
+    const started = performance.now();
+    expect(() => store.insertBatch([focus(at(0), "Code.exe")])).toThrow(StoreBusyError);
+    expect(performance.now() - started).toBeLessThan(100);
+    other.exec("COMMIT");
+    other.close();
+    store.insertBatch([focus(at(0), "Code.exe")]);
+    expect(store.hasActivity()).toBe(true);
+  });
+});
+
+describe("settings and pause", () => {
+  it("saves only on top of the revision it was told", () => {
+    expect(store.settings()).toBeNull();
+    expect(store.saveSettings("a", 0)).toBe(1);
+    expect(store.saveSettings("b", 0)).toBeNull();
+    expect(store.saveSettings("b", 1)).toBe(2);
+    expect(store.settings()).toEqual({ document: "b", revision: 2 });
+  });
+
+  it("remembers a pause, with or without an end", () => {
+    expect(store.pause()).toBeNull();
+    store.setPause({ since: 5, until: null });
+    expect(store.pause()).toEqual({ since: 5, until: null });
+    store.setPause({ since: 5, until: 9 });
+    expect(store.pause()).toEqual({ since: 5, until: 9 });
+    store.setPause(null);
+    expect(store.pause()).toBeNull();
+  });
+});
+
 describe("rollup", () => {
   it("adds up to the summary for the same range", () => {
     store.insertBatch(morning);
@@ -419,12 +531,17 @@ describe("rollup", () => {
   it("splits a session crossing an hour boundary by exact overlap", () => {
     store.insertBatch([focus(at(50), "Code.exe"), mark(at(75), "session_lock")]);
     expect(store.rollup([at(0), at(60), at(120)])).toEqual([
-      { from: at(0), to: at(60), sessionCount: 1, apps: [{ app: "Code.exe", activeMs: 10 * MIN }] },
+      {
+        from: at(0),
+        to: at(60),
+        sessionCount: 1,
+        apps: [{ app: "Code.exe", excluded: false, activeMs: 10 * MIN }],
+      },
       {
         from: at(60),
         to: at(120),
         sessionCount: 1,
-        apps: [{ app: "Code.exe", activeMs: 15 * MIN }],
+        apps: [{ app: "Code.exe", excluded: false, activeMs: 15 * MIN }],
       },
     ]);
   });
@@ -438,8 +555,8 @@ describe("rollup", () => {
     ]);
     const days = store.rollup([midnight - day, midnight, midnight + day]);
     expect(days.map((d) => d.apps)).toEqual([
-      [{ app: "Code.exe", activeMs: 40 * MIN }],
-      [{ app: "Code.exe", activeMs: 25 * MIN }],
+      [{ app: "Code.exe", excluded: false, activeMs: 40 * MIN }],
+      [{ app: "Code.exe", excluded: false, activeMs: 25 * MIN }],
     ]);
   });
 
@@ -457,7 +574,7 @@ describe("rollup", () => {
  */
 function replay(events: readonly NewEvent[], from: number, to: number) {
   const sorted = [...events].sort((a, b) => a.ts - b.ts);
-  const paused = { idle: false, lock: false, sleep: false };
+  const paused = { idle: false, lock: false, sleep: false, user: false, gap: false };
   const found: [app: string | null, start: number, end: number][] = [];
   let open: { app: string | null; ts: number } | null = null;
   const close = (ts: number): void => {
@@ -474,7 +591,21 @@ function replay(events: readonly NewEvent[], from: number, to: number) {
     switch (event.type) {
       case "focus":
         close(event.ts);
-        if (!paused.idle && !paused.lock && !paused.sleep) open = { app: event.app, ts: event.ts };
+        if (!Object.values(paused).includes(true)) open = { app: event.app, ts: event.ts };
+        break;
+      case "capture_paused":
+        close(event.ts);
+        paused.user = true;
+        break;
+      case "capture_resumed":
+        paused.user = paused.idle = paused.lock = paused.sleep = false;
+        break;
+      case "history_gap_start":
+        close(event.ts);
+        paused.gap = true;
+        break;
+      case "history_gap_end":
+        paused.gap = false;
         break;
       case "idle_start":
         close(event.ts);
@@ -530,10 +661,21 @@ describe("against a naive replay of random logs", () => {
       for (let i = 0; i < 120; i += 1) {
         // Mostly minutes apart, sometimes days: the case a fixed lookback misses.
         ts += 1 + Math.floor(random() * (random() < 0.1 ? 3 * 24 * 60 * MIN : 10 * MIN));
-        const kind = pick(["focus", "focus", "focus", "focus", "mark", "mark", "run"]);
+        const kind = pick(["focus", "focus", "focus", "focus", "mark", "mark", "run", "own"]);
         if (kind === "focus") events.push(focus(ts, pick(["a.exe", "b.exe", "c.exe"])));
         else if (kind === "run")
           events.push({ type: pick(["capture_started", "capture_stopped"]), ts, pid: 7 });
+        else if (kind === "own")
+          events.push({
+            type: pick([
+              "capture_paused",
+              "capture_resumed",
+              "capture_resumed",
+              "history_gap_start",
+              "history_gap_end",
+            ]),
+            ts,
+          });
         else
           events.push(
             mark(

@@ -145,7 +145,7 @@ function HomeContent({ data }: { data: HomeData }) {
           detail={
             longest === null
               ? "Nothing recorded yet today"
-              : `${identifyApp(longest.app).name}, ${formatClock(longest.start)} – ${formatClock(longest.end)}`
+              : `${identifyApp(longest).name}, ${formatClock(longest.start)} – ${formatClock(longest.end)}`
           }
         />
       </div>

@@ -3,22 +3,25 @@ import Database from "better-sqlite3";
 import {
   StoredEvent,
   type NewEvent,
+  type Pause,
   type Session,
   type SummaryResponse,
   type TextSnapshotEvent,
 } from "@timefold/contracts";
-import type {
-  EventStore,
-  InsertResult,
-  IntervalTotals,
-  ListEventsOptions,
-  ListSessionsOptions,
-  RunStart,
-  SearchHit,
-  SearchOptions,
-  SearchPage,
-  TextSnapshot,
-  TimeRange,
+import {
+  StoreBusyError,
+  type EventStore,
+  type InsertResult,
+  type IntervalTotals,
+  type ListEventsOptions,
+  type ListSessionsOptions,
+  type RunStart,
+  type SearchHit,
+  type SearchOptions,
+  type SearchPage,
+  type StoredSettings,
+  type TextSnapshot,
+  type TimeRange,
 } from "./event-store.js";
 import { applyMigrations, loadMigrations, type MigrationReport } from "./migration-runner.js";
 import {
@@ -52,6 +55,7 @@ interface EventRow {
   app: string | null;
   exe_path: string | null;
   title: string | null;
+  excluded: 0 | 1;
 }
 
 type EventColumns = [
@@ -61,11 +65,13 @@ type EventColumns = [
   app: string | null,
   exePath: string | null,
   title: string | null,
+  excluded: 0 | 1,
 ];
 
 interface SessionRow {
   id: number;
   app: string | null;
+  excluded: 0 | 1;
   title: string;
   start: number;
   end: number;
@@ -112,12 +118,13 @@ const TITLE_WEIGHT = 0.8;
 /** SUMMARY_SQL returns three kinds of row; each fills the columns it needs. */
 type SummaryRow =
   | { kind: "total"; ms: number | null; n: number | null }
-  | { kind: "app"; ms: number; n: number; app: string | null }
+  | { kind: "app"; ms: number; n: number; app: string | null; excluded: 0 | 1 }
   | ({ kind: "longest" } & SessionRow);
 
 interface RollupRow {
   i: number;
   app: string | null;
+  excluded: 0 | 1;
   ms: number;
   n: number;
 }
@@ -167,6 +174,11 @@ export class SqliteEventStore implements EventStore {
   readonly #startRun: (now: number) => RunStart;
   readonly #markAlive: Database.Statement<[{ runId: number; now: number }]>;
   readonly #finishRun: Database.Statement<[{ runId: number; now: number }]>;
+  readonly #settings: Database.Statement<[], StoredSettings>;
+  readonly #saveSettings: (document: string, expected: number) => number | null;
+  readonly #pause: Database.Statement<[], { since: number; until: number | null }>;
+  readonly #setPause: Database.Statement<[{ since: number | null; until: number | null }]>;
+  readonly #oldestFocus: Database.Statement<[], { ts: number | null }>;
 
   /** @param dbPath Where the database file lives. Chosen by the caller, never by storage. */
   constructor(dbPath: string) {
@@ -182,11 +194,23 @@ export class SqliteEventStore implements EventStore {
     // failing the insert immediately.
     this.#db.pragma("busy_timeout = 5000");
     this.#db.pragma("foreign_keys = ON");
+    // Freed space is overwritten with zeros, so what you delete is really gone
+    // from the file. The search index frees space while merging on inserts, too.
+    this.#db.pragma("secure_delete = ON");
+    reclaimableOnce(this.#db);
 
     this.migrationReport = applyMigrations(this.#db, loadMigrations(MIGRATIONS_DIR));
+    // From here on, never wait for another writer (see StoreBusyError). Waiting was
+    // right during startup, when nothing else is going on.
+    this.#db.pragma("busy_timeout = 0");
+    // Folding the log back into the file waits for the disk, up to 0.7 s measured
+    // during a large deletion, so it isn't done on this connection: the hourly
+    // maintenance does it, and so does close(). The limit is only for a day when
+    // maintenance keeps failing.
+    this.#db.pragma("wal_autocheckpoint = 20000");
 
     this.#insert = this.#db.prepare(
-      "INSERT INTO events (type, ts, pid, app, exe_path, title) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO events (type, ts, pid, app, exe_path, title, excluded) VALUES (?, ?, ?, ?, ?, ?, ?)",
     );
     // db.transaction wraps the function in BEGIN/COMMIT, and ROLLBACK if it
     // throws. One transaction per batch is also what makes batching cheap: one
@@ -214,7 +238,7 @@ export class SqliteEventStore implements EventStore {
       return { snapshotsWithoutFocus };
     });
 
-    const columns = "id, type, ts, pid, app, exe_path, title";
+    const columns = "id, type, ts, pid, app, exe_path, title, excluded";
     this.#listNewest = this.#db.prepare(
       `SELECT ${columns} FROM events ORDER BY ts DESC, id DESC LIMIT ?`,
     );
@@ -273,10 +297,30 @@ export class SqliteEventStore implements EventStore {
     this.#finishRun = this.#db.prepare(
       "UPDATE runs SET last_alive_at = @now, stopped_at = @now WHERE run_id = @runId",
     );
+
+    this.#settings = this.#db.prepare("SELECT document, revision FROM settings");
+    const insertSettings = this.#db.prepare<[string]>(
+      "INSERT INTO settings (id, document, revision) VALUES (1, ?, 1) ON CONFLICT DO NOTHING",
+    );
+    const updateSettings = this.#db.prepare<[string, number]>(
+      "UPDATE settings SET document = ?, revision = revision + 1 WHERE revision = ?",
+    );
+    this.#saveSettings = (document, expected) => {
+      const { changes } =
+        expected === 0 ? insertSettings.run(document) : updateSettings.run(document, expected);
+      return changes === 0 ? null : expected + 1;
+    };
+    this.#pause = this.#db.prepare(
+      "SELECT paused_since AS since, paused_until AS until FROM app_state WHERE paused_since IS NOT NULL",
+    );
+    this.#setPause = this.#db.prepare(
+      "UPDATE app_state SET paused_since = @since, paused_until = @until",
+    );
+    this.#oldestFocus = this.#db.prepare("SELECT MIN(ts) AS ts FROM events WHERE type = 'focus'");
   }
 
   insertBatch(events: readonly NewEvent[]): InsertResult {
-    return this.#insertBatch(events);
+    return writing(() => this.#insertBatch(events));
   }
 
   listEvents({ limit, before }: ListEventsOptions): StoredEvent[] {
@@ -305,7 +349,12 @@ export class SqliteEventStore implements EventStore {
           summary.switchCount = row.n ?? 0;
           break;
         case "app":
-          summary.apps.push({ app: row.app, activeMs: row.ms, sessionCount: row.n });
+          summary.apps.push({
+            app: row.app,
+            excluded: row.excluded === 1,
+            activeMs: row.ms,
+            sessionCount: row.n,
+          });
           break;
         case "longest":
           summary.longestSession = toSession(row);
@@ -358,7 +407,7 @@ export class SqliteEventStore implements EventStore {
       const interval = intervals[row.i];
       if (interval === undefined)
         throw new Error(`rollup row for unknown interval ${String(row.i)}`);
-      interval.apps.push({ app: row.app, activeMs: row.ms });
+      interval.apps.push({ app: row.app, excluded: row.excluded === 1, activeMs: row.ms });
       interval.sessionCount += row.n;
     }
     return intervals;
@@ -439,15 +488,45 @@ export class SqliteEventStore implements EventStore {
   }
 
   startRun(now: number): RunStart {
-    return this.#startRun(now);
+    return writing(() => this.#startRun(now));
   }
 
   markRunAlive(runId: number, now: number): void {
-    this.#markAlive.run({ runId, now });
+    writing(() => this.#markAlive.run({ runId, now }));
   }
 
   finishRun(runId: number, now: number): void {
-    this.#finishRun.run({ runId, now });
+    writing(() => this.#finishRun.run({ runId, now }));
+  }
+
+  settings(): StoredSettings | null {
+    return this.#settings.get() ?? null;
+  }
+
+  saveSettings(document: string, expected: number): number | null {
+    return writing(() => this.#saveSettings(document, expected));
+  }
+
+  pause(): Pause | null {
+    return this.#pause.get() ?? null;
+  }
+
+  setPause(pause: Pause | null): void {
+    writing(() => this.#setPause.run({ since: pause?.since ?? null, until: pause?.until ?? null }));
+  }
+
+  hasActivity(): boolean {
+    return this.oldestActivityAt() !== null;
+  }
+
+  oldestActivityAt(): number | null {
+    return this.#oldestFocus.get()?.ts ?? null;
+  }
+
+  databaseBytes(): number {
+    const pages = this.#db.pragma("page_count", { simple: true });
+    const size = this.#db.pragma("page_size", { simple: true });
+    return Number(pages) * Number(size);
   }
 
   close(): void {
@@ -459,24 +538,55 @@ export class SqliteEventStore implements EventStore {
 }
 
 /**
+ * Lets the file shrink after deleting (PRAGMA incremental_vacuum). The setting is
+ * part of the file's layout, so an existing database has to be rewritten once:
+ * 50 ms at 3 MB, 7 s at 280 MB. Not a migration, because VACUUM can't run inside
+ * a transaction.
+ */
+function reclaimableOnce(db: Database.Database): void {
+  const INCREMENTAL = 2;
+  if (db.pragma("auto_vacuum", { simple: true }) === INCREMENTAL) return;
+  db.pragma("auto_vacuum = INCREMENTAL");
+  db.exec("VACUUM");
+}
+
+function writing<T>(write: () => T): T {
+  try {
+    return write();
+  } catch (error) {
+    // Also SQLITE_BUSY_SNAPSHOT and the like.
+    if (error instanceof Database.SqliteError && error.code.startsWith("SQLITE_BUSY")) {
+      throw new StoreBusyError(error);
+    }
+    throw error;
+  }
+}
+
+/**
  * Which columns each event type fills. The switch is exhaustive: a new event
  * type won't compile until it's mapped here.
  */
 function toColumns(event: Exclude<NewEvent, TextSnapshotEvent>): EventColumns {
   switch (event.type) {
     case "focus":
-    case "title_change":
-      return [event.type, event.ts, event.pid, event.app, event.exe_path, event.title];
+    case "title_change": {
+      const excluded = event.type === "focus" && event.excluded ? 1 : 0;
+      return [event.type, event.ts, event.pid, event.app, event.exe_path, event.title, excluded];
+    }
     case "idle_start":
     case "idle_end":
     case "session_lock":
     case "session_unlock":
     case "system_suspend":
     case "system_resume":
-      return [event.type, event.ts, null, null, null, null];
+    case "capture_paused":
+    case "capture_resumed":
+    case "history_gap_start":
+    case "history_gap_end":
+      return [event.type, event.ts, null, null, null, null, 0];
     case "capture_started":
     case "capture_stopped":
-      return [event.type, event.ts, event.pid, null, null, null];
+      return [event.type, event.ts, event.pid, null, null, null, 0];
   }
 }
 
@@ -490,13 +600,17 @@ function toStoredEvent(row: EventRow): StoredEvent {
   const { id, type, ts, pid, app, exe_path, title } = row;
   switch (type) {
     case "focus":
+      return StoredEvent.parse({
+        ...{ id, type, ts, pid, app, exe_path, title },
+        excluded: row.excluded === 1,
+      });
     case "title_change":
       return StoredEvent.parse({ id, type, ts, pid, app, exe_path, title });
     case "capture_started":
     case "capture_stopped":
       return StoredEvent.parse({ id, type, ts, pid });
     default:
-      // Presence events. An unknown type fails to parse, as it should.
+      // Events that are only a moment. An unknown type fails to parse, as it should.
       return StoredEvent.parse({ id, type, ts });
   }
 }
@@ -506,6 +620,7 @@ function toSession(row: SessionRow): Session {
   return {
     id,
     app,
+    excluded: row.excluded === 1,
     title,
     start,
     end,

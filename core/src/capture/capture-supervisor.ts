@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { NewEvent, StatusResponse } from "@timefold/contracts";
+import type { CaptureControl, CaptureEvent, NewEvent, StatusResponse } from "@timefold/contracts";
 import type { Logger } from "pino";
 import { parseCaptureLine } from "./capture-line-parser.js";
 import { LineSplitter } from "./line-splitter.js";
@@ -18,21 +18,23 @@ const LINE_START_CHARS = 60;
 export interface CaptureSupervisorOptions {
   capture: CaptureCommand;
   logger: Logger;
-  /**
-   * Called synchronously, in order, for every valid event from capture and for
-   * the capture_started / capture_stopped events the supervisor writes itself.
-   */
-  onEvent: (event: NewEvent) => void;
+  /** Called synchronously, in order, for every valid event from capture. */
+  onCaptureEvent: (event: CaptureEvent) => void;
+  /** Called for the capture_started / capture_stopped events written here. */
+  onOwnEvent: (event: NewEvent) => void;
+  /** What a capture process that just started must know, the config last. */
+  initialControls: () => CaptureControl[];
 }
 
 /**
- * Owns the capture child process: spawns it, reads its stdout, restarts it when
- * it dies, and stops it on shutdown.
+ * Owns the capture child process: spawns it, reads its stdout, tells it on stdin
+ * what to record, restarts it when it dies, and stops it on shutdown.
  */
 export class CaptureSupervisor {
   readonly #options: CaptureSupervisorOptions;
   readonly #log: Logger;
   #child: ChildProcess | null = null;
+  #since: number | null = null;
   #restartCount = 0;
   #recentCrashes: number[] = [];
   #lastEventAt: number | null = null;
@@ -44,14 +46,28 @@ export class CaptureSupervisor {
     this.#log = options.logger.child({ module: "capture-supervisor" });
   }
 
-  status(): Omit<StatusResponse, "textReadingPaused"> {
+  status(): Pick<
+    StatusResponse,
+    "captureRunning" | "capturePid" | "captureSince" | "restartCount" | "lastEventAt"
+  > {
     const pid = this.#child?.pid;
     return {
       captureRunning: this.#child !== null && pid !== undefined,
       capturePid: pid ?? null,
+      captureSince: this.#child === null ? null : this.#since,
       restartCount: this.#restartCount,
       lastEventAt: this.#lastEventAt,
     };
+  }
+
+  /** Whether it was ever started (and not only between two restarts). */
+  get started(): boolean {
+    return this.#child !== null || this.#restartTimer !== null || this.#recentCrashes.length > 0;
+  }
+
+  /** Tells the running capture something. A later one gets it as its initial state. */
+  send(control: CaptureControl): void {
+    this.#child?.stdin?.write(`${JSON.stringify(control)}\n`);
   }
 
   start(): void {
@@ -59,14 +75,21 @@ export class CaptureSupervisor {
     this.#log.info({ command, args }, "starting capture");
 
     const child = spawn(command, args, {
-      // stdin is a pipe we never write to. Closing it is how stop() asks capture
-      // to exit cleanly, and if core dies the OS closes it anyway. (On Windows,
-      // libuv also puts capture in a kill-on-close job object, so a hard-killed
-      // core takes capture down instantly. See docs/adr/0005.)
+      // stdin carries control messages (CaptureControl). Closing it is how stop()
+      // asks capture to exit cleanly, and if core dies the OS closes it anyway.
+      // (On Windows, libuv also puts capture in a kill-on-close job object, so a
+      // hard-killed core takes capture down instantly. See docs/adr/0005.)
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });
     this.#child = child;
+    this.#since = Date.now();
+    child.stdin.on("error", (error) => {
+      // Capture died with a message on its way. Its exit is handled below, and
+      // the next capture gets the current state from the start.
+      this.#log.warn({ err: error }, "could not write to capture");
+    });
+    for (const control of this.#options.initialControls()) this.send(control);
 
     const splitter = new LineSplitter();
     // Flowing mode: Node reads the pipe as fast as data arrives, so capture can
@@ -101,7 +124,7 @@ export class CaptureSupervisor {
     child.on("spawn", () => {
       if (child.pid === undefined) return;
       spawnedPid = child.pid;
-      this.#options.onEvent({ type: "capture_started", ts: Date.now(), pid: child.pid });
+      this.#options.onOwnEvent({ type: "capture_started", ts: Date.now(), pid: child.pid });
     });
 
     let settled = false;
@@ -110,7 +133,7 @@ export class CaptureSupervisor {
       settled = true;
       if (this.#child === child) this.#child = null;
       if (spawnedPid !== null) {
-        this.#options.onEvent({ type: "capture_stopped", ts: Date.now(), pid: spawnedPid });
+        this.#options.onOwnEvent({ type: "capture_stopped", ts: Date.now(), pid: spawnedPid });
       }
       this.#handleExit(reason);
     };
@@ -159,7 +182,7 @@ export class CaptureSupervisor {
         return;
       case "event":
         this.#lastEventAt = Date.now();
-        this.#options.onEvent(parsed.event);
+        this.#options.onCaptureEvent(parsed.event);
         return;
     }
   }

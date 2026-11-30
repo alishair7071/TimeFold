@@ -8,6 +8,10 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 
+class Pid(RootModel[int]):
+    root: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
 class FocusEvent(BaseModel):
     """
     The foreground window changed.
@@ -19,10 +23,11 @@ class FocusEvent(BaseModel):
     v: Literal[1]
     type: Literal['focus']
     ts: Annotated[int, Field(ge=0, le=9007199254740991)]
-    pid: Annotated[int, Field(ge=0, le=9007199254740991)]
+    pid: Pid | None
     app: str | None
     exe_path: str | None
-    title: str
+    title: str | None
+    excluded: bool
 
 
 class TitleChangeEvent(BaseModel):

@@ -39,9 +39,8 @@ def test_caps_length() -> None:
     assert cap("x" * (MAX_CHARS + 1)) == ("x" * MAX_CHARS, True)
 
 
-def test_never_reads_password_managers_private_windows_or_timefold() -> None:
-    for app in ("1Password.exe", "Bitwarden.exe", "KeePass.exe", "KeePassXC.exe", "TimeFold.exe"):
-        assert not is_readable(app, "anything")
+def test_never_reads_private_windows_or_timefold() -> None:
+    assert not is_readable("TimeFold.exe", "anything")
     assert not is_readable(None, "a protected process")
     assert not is_readable("msedge.exe", "Bank - [InPrivate] - Microsoft Edge")
     assert is_readable("msedge.exe", "Bank - Microsoft Edge")

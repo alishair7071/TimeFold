@@ -1,6 +1,6 @@
 import type { SearchResult } from "@timefold/contracts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { identifyApp } from "./app-identity";
+import { identifyApp, namedApp } from "./app-identity";
 import { AppTile } from "./components/AppTile";
 import { Card } from "./components/Card";
 import type { ApiClient } from "./create-api-client";
@@ -88,8 +88,8 @@ export function SearchPage({
                   soft
                   onClick={() => setApp(app === chip ? null : chip)}
                 >
-                  <AppTile app={chip} size="sm" />
-                  {identifyApp(chip).name}
+                  <AppTile app={namedApp(chip)} size="sm" />
+                  {identifyApp(namedApp(chip)).name}
                 </Chip>
               ))}
             </div>

@@ -1,9 +1,11 @@
 import type { NewEvent, StreamChanged } from "@timefold/contracts";
 import type { EventStore, InsertResult } from "@timefold/storage";
 import type { Logger } from "pino";
+import type { StoreWriter } from "./store-writer.js";
 
 export interface EventBatcherOptions {
   store: Pick<EventStore, "insertBatch">;
+  writer: Pick<StoreWriter, "run">;
   logger: Logger;
   /** Flush as soon as this many events are waiting. */
   maxEvents?: number;
@@ -28,22 +30,27 @@ export const LIVE_MAX_DELAY_MS = 500;
  * worth. The database itself is never damaged, because a batch commits
  * completely or not at all.
  *
- * A failed batch is retried once, straight away (the usual cause is an external
- * SQLite client holding the write lock past busy_timeout). If the retry fails
- * too, the batch is dropped and logged as an error with its size. It is never
- * dropped silently, and never kept forever to block every later batch.
+ * While the maintenance worker is writing, a batch waits its turn (StoreWriter),
+ * and events arriving meanwhile join the next one.
+ *
+ * A failed batch is retried once, straight away. If the retry fails too, the
+ * batch is dropped and logged as an error with its size. It is never dropped
+ * silently, and never kept forever to block every later batch.
  */
 export class EventBatcher {
   readonly #store: Pick<EventStore, "insertBatch">;
+  readonly #writer: Pick<StoreWriter, "run">;
   readonly #log: Logger;
   readonly #maxEvents: number;
   readonly #maxDelayMs: () => number;
   readonly #onStored: (change: StreamChanged) => void;
   #pending: NewEvent[] = [];
   #timer: NodeJS.Timeout | null = null;
+  #writing: Promise<void> | null = null;
 
   constructor(options: EventBatcherOptions) {
     this.#store = options.store;
+    this.#writer = options.writer;
     this.#log = options.logger.child({ module: "event-batcher" });
     this.#maxEvents = options.maxEvents ?? DEFAULT_MAX_EVENTS;
     this.#maxDelayMs = options.maxDelayMs ?? (() => DEFAULT_MAX_DELAY_MS);
@@ -53,37 +60,47 @@ export class EventBatcher {
   add(event: NewEvent): void {
     this.#pending.push(event);
     if (this.#pending.length >= this.#maxEvents) {
-      this.flush();
+      void this.flush();
     } else {
       this.#timer ??= setTimeout(() => {
-        this.flush();
+        void this.flush();
       }, this.#maxDelayMs());
     }
   }
 
-  /** Writes everything waiting now. Synchronous: better-sqlite3 is. */
-  flush(): void {
+  /** Writes everything waiting, and resolves when it is stored. Never rejects. */
+  flush(): Promise<void> {
     if (this.#timer !== null) {
       clearTimeout(this.#timer);
       this.#timer = null;
     }
-    const batch = this.#pending;
-    if (batch.length === 0) return;
-    this.#pending = [];
+    if (this.#writing !== null) return this.#writing;
+    if (this.#pending.length === 0) return Promise.resolve();
+    this.#writing = this.#writeAll();
+    return this.#writing;
+  }
 
-    if (this.#write(batch)) this.#onStored(timeRange(batch));
+  /** The first insert is attempted before this returns. One batch at a time, in order. */
+  async #writeAll(): Promise<void> {
+    while (this.#pending.length > 0) {
+      const batch = this.#pending;
+      this.#pending = [];
+      if (await this.#write(batch)) this.#onStored(timeRange(batch));
+    }
+    this.#writing = null;
   }
 
   /** False if the batch was lost. Kept apart so onStored is never inside a try. */
-  #write(batch: readonly NewEvent[]): boolean {
+  async #write(batch: readonly NewEvent[]): Promise<boolean> {
+    const insert = () => this.#writer.run(() => this.#store.insertBatch(batch));
     try {
-      this.#report(this.#store.insertBatch(batch));
+      this.#report(await insert());
       return true;
     } catch (error) {
       this.#log.warn({ err: error, size: batch.length }, "batch write failed; retrying once");
     }
     try {
-      this.#report(this.#store.insertBatch(batch));
+      this.#report(await insert());
       this.#log.info({ size: batch.length }, "batch write succeeded on retry");
       return true;
     } catch (error) {
@@ -104,8 +121,8 @@ export class EventBatcher {
   }
 
   /** Final flush on shutdown. */
-  close(): void {
-    this.flush();
+  close(): Promise<void> {
+    return this.flush();
   }
 }
 

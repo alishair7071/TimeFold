@@ -1,4 +1,4 @@
-import type { Session } from "@timefold/contracts";
+import { appKey, type AppRef, type Session } from "@timefold/contracts";
 import type { TimeRange } from "./local-time";
 
 /*
@@ -12,7 +12,7 @@ export const TOP_LANES = 6;
 export const MERGE_GAP_MS = 30_000;
 
 export interface Block {
-  app: string | null;
+  app: AppRef;
   start: number;
   end: number;
   /** How many sessions this block stands for. */
@@ -21,7 +21,7 @@ export interface Block {
 
 export interface Lane {
   /** Null for the "Other" lane, which holds several apps. */
-  app: { name: string | null } | null;
+  app: AppRef | null;
   blocks: Block[];
 }
 
@@ -36,21 +36,22 @@ export interface Lane {
  */
 export function mergeBlocks(sessions: readonly Session[]): Block[] {
   const blocks: Block[] = [];
-  const latest = new Map<string | null, { block: Block; stretch: number }>();
+  const latest = new Map<string, { block: Block; stretch: number }>();
   // Any pause starts a new stretch, so within one a gap holds only other apps.
   let stretch = 0;
 
-  for (const { app, start, end, followsPrevious } of sessions) {
+  for (const { app, excluded, start, end, followsPrevious } of sessions) {
     if (!followsPrevious) stretch += 1;
 
-    const last = latest.get(app);
+    const key = appKey({ app, excluded });
+    const last = latest.get(key);
     if (last?.stretch === stretch && start - last.block.end < MERGE_GAP_MS) {
       last.block.end = end;
       last.block.sessionCount += 1;
     } else {
-      const block: Block = { app, start, end, sessionCount: 1 };
+      const block: Block = { app: { app, excluded }, start, end, sessionCount: 1 };
       blocks.push(block);
-      latest.set(app, { block, stretch });
+      latest.set(key, { block, stretch });
     }
   }
   return blocks;
@@ -62,16 +63,23 @@ export function mergeBlocks(sessions: readonly Session[]): Block[] {
  * themselves.
  */
 export function layoutLanes(sessions: readonly Session[]): Lane[] {
-  const totals = new Map<string | null, number>();
-  for (const { app, durationMs } of sessions) totals.set(app, (totals.get(app) ?? 0) + durationMs);
-  const ranked = [...totals]
-    .sort(([a, aMs], [b, bMs]) => bMs - aMs || (a ?? "").localeCompare(b ?? ""))
-    .map(([app]) => app);
+  const totals = new Map<string, { app: AppRef; ms: number }>();
+  for (const { app, excluded, durationMs } of sessions) {
+    const total = totals.get(appKey({ app, excluded }));
+    if (total === undefined) {
+      totals.set(appKey({ app, excluded }), { app: { app, excluded }, ms: durationMs });
+    } else {
+      total.ms += durationMs;
+    }
+  }
+  const ranked = [...totals].sort(([a, x], [b, y]) => y.ms - x.ms || a.localeCompare(b));
 
-  const lanes = new Map<string | null, Lane>();
-  for (const app of ranked.slice(0, TOP_LANES)) lanes.set(app, { app: { name: app }, blocks: [] });
+  const lanes = new Map<string, Lane>();
+  for (const [key, { app }] of ranked.slice(0, TOP_LANES)) lanes.set(key, { app, blocks: [] });
   const other: Lane = { app: null, blocks: [] };
-  for (const block of mergeBlocks(sessions)) (lanes.get(block.app) ?? other).blocks.push(block);
+  for (const block of mergeBlocks(sessions)) {
+    (lanes.get(appKey(block.app)) ?? other).blocks.push(block);
+  }
 
   return other.blocks.length === 0 ? [...lanes.values()] : [...lanes.values(), other];
 }
@@ -100,11 +108,8 @@ export function lastStartingAtOrBefore(sessions: readonly Session[], ts: number)
  * short visits to other apps; clicking one there should still select the app
  * whose block it is. `sessions` must be oldest first.
  */
-export function momentOfApp(
-  sessions: readonly Session[],
-  app: string | null,
-  ts: number,
-): number | null {
+export function momentOfApp(sessions: readonly Session[], app: AppRef, ts: number): number | null {
+  const key = appKey(app);
   const index = lastStartingAtOrBefore(sessions, ts);
   let best: number | null = null;
   const consider = (session: Session | undefined): void => {
@@ -112,8 +117,8 @@ export function momentOfApp(
     const moment = Math.min(Math.max(ts, session.start), session.end - 1);
     if (best === null || Math.abs(moment - ts) < Math.abs(best - ts)) best = moment;
   };
-  consider(sessions.slice(0, index + 1).findLast((session) => session.app === app));
-  consider(sessions.slice(index + 1).find((session) => session.app === app));
+  consider(sessions.slice(0, index + 1).findLast((session) => appKey(session) === key));
+  consider(sessions.slice(index + 1).find((session) => appKey(session) === key));
   return best;
 }
 

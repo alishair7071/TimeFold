@@ -1,6 +1,13 @@
 import { z } from "zod";
-import { CaptureStartedEvent, CaptureStoppedEvent } from "./core-events.js";
-import { FocusEvent } from "./focus-event.js";
+import {
+  CapturePausedEvent,
+  CaptureResumedEvent,
+  CaptureStartedEvent,
+  CaptureStoppedEvent,
+  HistoryGapEndEvent,
+  HistoryGapStartEvent,
+} from "./core-events.js";
+import { checkExclusion, FocusEventFields } from "./focus-event.js";
 import {
   IdleEndEvent,
   IdleStartEvent,
@@ -29,7 +36,7 @@ const id = z.int().positive();
 const noV = { v: true } as const;
 
 export const StoredEvent = z.discriminatedUnion("type", [
-  FocusEvent.omit(noV).extend({ id }),
+  FocusEventFields.omit(noV).extend({ id }).superRefine(checkExclusion),
   TitleChangeEvent.omit(noV).extend({ id }),
   IdleStartEvent.omit(noV).extend({ id }),
   IdleEndEvent.omit(noV).extend({ id }),
@@ -39,5 +46,9 @@ export const StoredEvent = z.discriminatedUnion("type", [
   SystemResumeEvent.omit(noV).extend({ id }),
   CaptureStartedEvent.extend({ id }),
   CaptureStoppedEvent.extend({ id }),
+  CapturePausedEvent.extend({ id }),
+  CaptureResumedEvent.extend({ id }),
+  HistoryGapStartEvent.extend({ id }),
+  HistoryGapEndEvent.extend({ id }),
 ]);
 export type StoredEvent = z.infer<typeof StoredEvent>;

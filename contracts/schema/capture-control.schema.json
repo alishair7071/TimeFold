@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ConfigControl"
+    },
+    {
+      "$ref": "#/$defs/PauseControl"
+    },
+    {
+      "$ref": "#/$defs/ResumeControl"
+    },
+    {
+      "$ref": "#/$defs/RefocusControl"
+    }
+  ],
+  "title": "CaptureControl",
+  "description": "One line of capture's stdin.",
+  "$defs": {
+    "ConfigControl": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "type": {
+          "type": "string",
+          "const": "config"
+        },
+        "excluded_apps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text_reading": {
+          "type": "boolean"
+        },
+        "pause_on_lock": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "v",
+        "ts",
+        "type",
+        "excluded_apps",
+        "text_reading",
+        "pause_on_lock"
+      ],
+      "additionalProperties": false,
+      "description": "What to record."
+    },
+    "PauseControl": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "type": {
+          "type": "string",
+          "const": "pause"
+        }
+      },
+      "required": [
+        "v",
+        "ts",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "Record nothing until resume."
+    },
+    "ResumeControl": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "type": {
+          "type": "string",
+          "const": "resume"
+        }
+      },
+      "required": [
+        "v",
+        "ts",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "Record again."
+    },
+    "RefocusControl": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "type": {
+          "type": "string",
+          "const": "refocus"
+        }
+      },
+      "required": [
+        "v",
+        "ts",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "Re-send the current focus."
+    }
+  }
+}

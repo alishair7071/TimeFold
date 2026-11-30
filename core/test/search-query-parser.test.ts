@@ -33,8 +33,14 @@ describe("hostile input", () => {
     dir = mkdtempSync(join(tmpdir(), "timefold-hostile-"));
     store = new SqliteEventStore(join(dir, "t.db"));
     store.insertBatch([
-      { v: 1, type: "focus", ts: 1_000, pid: 1, app: "a.exe", exe_path: null, title: "apple pie" },
-      { v: 1, type: "focus", ts: 9_000, pid: 1, app: "b.exe", exe_path: null, title: "banana" },
+      {
+        ...{ v: 1, type: "focus", ts: 1_000, pid: 1, app: "a.exe", exe_path: null },
+        ...{ title: "apple pie", excluded: false },
+      },
+      {
+        ...{ v: 1, type: "focus", ts: 9_000, pid: 1, app: "b.exe", exe_path: null },
+        ...{ title: "banana", excluded: false },
+      },
     ]);
   });
   afterAll(() => {

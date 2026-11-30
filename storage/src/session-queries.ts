@@ -11,6 +11,8 @@
  *   - idle_start, session_lock, system_suspend   (you left)
  *   - capture_stopped                            (capture stopped, cleanly or not)
  *   - capture_started                            (defensive: a run with no stop)
+ *   - capture_paused                             (you paused recording)
+ *   - history_gap_start                          (what came next was deleted)
  *   - the query's `to` bound.
  *
  * A session shorter than MIN_SESSION_MS is not a session: passing through a
@@ -19,16 +21,19 @@
  * threshold can change and all history follows. The REAL length counts, not the
  * clipped one, or a session crossing midnight could lose its shorter side.
  *
- * A focus event that happens while a pause is open (idle, locked or asleep)
- * starts nothing. Example: the lock screen (LockApp.exe) takes focus right
- * after you lock. Pauses close on idle_end / session_unlock / system_resume,
- * and capture_started closes all three, because a fresh capture process knows
- * nothing about the old one's state.
+ * A focus event that happens while a pause is open starts nothing. Example: the
+ * lock screen (LockApp.exe) takes focus right after you lock. There are five
+ * kinds of pause:
+ *   idle, locked, asleep   end at idle_end / session_unlock / system_resume, and
+ *                          all at capture_started (a fresh capture process knows
+ *                          nothing about the old one's state) and at
+ *                          capture_resumed (capture restates what still applies)
+ *   paused by you          ends at capture_resumed only, so it survives restarts
+ *   a history gap          ends at history_gap_end only
  *
  * Time resumes only through a new focus event: capture re-sends one after every
- * idle_end, session_unlock and system_resume, naming whatever window is in
- * front at that moment. So "resume only if the same window is still in front"
- * needs no special case here.
+ * pause, naming whatever window is in front at that moment. So "resume only if
+ * the same window is still in front" needs no special case here.
  *
  * A crashed run looks exactly like a clean stop: on the next start, core writes
  * the missing capture_stopped at the dead run's last sign of life (runs table).
@@ -57,18 +62,36 @@
 /** Shorter than this is passing through, not a session. Change it and all history follows. */
 export const MIN_SESSION_MS = 2_000;
 
-/** Must match the events_boundary index in migration 003, word for word. */
+/** Must match the events_boundary index in migration 005, word for word. */
 const SESSION_TYPES =
-  "'focus', 'idle_start', 'idle_end', 'session_lock', 'session_unlock', 'system_suspend', 'system_resume', 'capture_started', 'capture_stopped'";
+  "'focus', 'idle_start', 'idle_end', 'session_lock', 'session_unlock', 'system_suspend', 'system_resume', 'capture_started', 'capture_stopped', 'capture_paused', 'capture_resumed', 'history_gap_start', 'history_gap_end'";
 
 /** Event types that end the session before them. */
 const BOUNDARY_TYPES =
-  "'focus', 'idle_start', 'session_lock', 'system_suspend', 'capture_started', 'capture_stopped'";
+  "'focus', 'idle_start', 'session_lock', 'system_suspend', 'capture_started', 'capture_stopped', 'capture_paused', 'history_gap_start'";
+
+/**
+ * The types that open or close a pause. The latest of each before a moment is
+ * all it takes to know which pauses are open then.
+ */
+export const PAUSE_TYPES = [
+  "idle_start",
+  "idle_end",
+  "session_lock",
+  "session_unlock",
+  "system_suspend",
+  "system_resume",
+  "capture_started",
+  "capture_paused",
+  "capture_resumed",
+  "history_gap_start",
+  "history_gap_end",
+] as const;
 
 /**
  * Every session overlapping [@from, @to), clipped to it. Columns: id, app,
- * title, start, end, started_at, ended_at, follows, is_switch. Parameters: @from,
- * @to, @asOf.
+ * excluded, title, start, end, started_at, ended_at, follows, is_switch.
+ * Parameters: @from, @to, @asOf.
  *
  * Step by step:
  *   lo   where reading starts (see above).
@@ -91,8 +114,7 @@ lo(ts) AS MATERIALIZED (
   SELECT COALESCE((SELECT MAX(ts) FROM events WHERE type = 'focus' AND ts < @from), @from)
 ),
 pause_type(type) AS (
-  VALUES ('idle_start'), ('idle_end'), ('session_lock'), ('session_unlock'),
-         ('system_suspend'), ('system_resume'), ('capture_started')
+  VALUES ${PAUSE_TYPES.map((type) => `('${type}')`).join(", ")}
 ),
 ev AS MATERIALIZED (
   SELECT id, type, ts, ROW_NUMBER() OVER (ORDER BY ts, id) AS pos
@@ -110,11 +132,15 @@ ev AS MATERIALIZED (
 st AS (
   SELECT id, type, ts, pos,
     MAX(CASE WHEN type = 'idle_start' THEN pos END) OVER upto AS idle_on,
-    MAX(CASE WHEN type IN ('idle_end', 'capture_started') THEN pos END) OVER upto AS idle_off,
+    MAX(CASE WHEN type IN ('idle_end', 'capture_started', 'capture_resumed') THEN pos END) OVER upto AS idle_off,
     MAX(CASE WHEN type = 'session_lock' THEN pos END) OVER upto AS lock_on,
-    MAX(CASE WHEN type IN ('session_unlock', 'capture_started') THEN pos END) OVER upto AS lock_off,
+    MAX(CASE WHEN type IN ('session_unlock', 'capture_started', 'capture_resumed') THEN pos END) OVER upto AS lock_off,
     MAX(CASE WHEN type = 'system_suspend' THEN pos END) OVER upto AS sleep_on,
-    MAX(CASE WHEN type IN ('system_resume', 'capture_started') THEN pos END) OVER upto AS sleep_off
+    MAX(CASE WHEN type IN ('system_resume', 'capture_started', 'capture_resumed') THEN pos END) OVER upto AS sleep_off,
+    MAX(CASE WHEN type = 'capture_paused' THEN pos END) OVER upto AS user_on,
+    MAX(CASE WHEN type = 'capture_resumed' THEN pos END) OVER upto AS user_off,
+    MAX(CASE WHEN type = 'history_gap_start' THEN pos END) OVER upto AS gap_on,
+    MAX(CASE WHEN type = 'history_gap_end' THEN pos END) OVER upto AS gap_off
   FROM ev
   WINDOW upto AS (ORDER BY pos ROWS UNBOUNDED PRECEDING)
 ),
@@ -122,7 +148,9 @@ bd AS (
   SELECT id, type, ts, pos,
     (COALESCE(idle_on, 0) > COALESCE(idle_off, 0)
       OR COALESCE(lock_on, 0) > COALESCE(lock_off, 0)
-      OR COALESCE(sleep_on, 0) > COALESCE(sleep_off, 0)) AS paused
+      OR COALESCE(sleep_on, 0) > COALESCE(sleep_off, 0)
+      OR COALESCE(user_on, 0) > COALESCE(user_off, 0)
+      OR COALESCE(gap_on, 0) > COALESCE(gap_off, 0)) AS paused
   FROM st
   WHERE type IN (${BOUNDARY_TYPES})
 ),
@@ -145,16 +173,17 @@ real AS (
   WHERE type = 'focus' AND NOT paused
 ),
 kept AS (
-  SELECT r.id, r.started_at, r.ended_at, e.app, COALESCE(e.title, '') AS title,
+  SELECT r.id, r.started_at, r.ended_at, e.app, e.excluded, COALESCE(e.title, '') AS title,
     COALESCE(LAG(r.stretch) OVER by_pos = r.stretch, 0) AS follows,
     LAG(r.ended_at) OVER by_pos = r.started_at AS touches,
-    (LAG(e.app) OVER by_pos IS e.app AND LAG(e.title) OVER by_pos IS e.title) AS same_page
+    (LAG(e.app) OVER by_pos IS e.app AND LAG(e.title) OVER by_pos IS e.title
+      AND LAG(e.excluded) OVER by_pos IS e.excluded) AS same_page
   FROM real AS r JOIN events AS e ON e.id = r.id
   WHERE COALESCE(r.ended_at, @asOf) - r.started_at >= ${String(MIN_SESSION_MS)}
   WINDOW by_pos AS (ORDER BY r.pos)
 ),
 sessions AS (
-  SELECT id, app, title,
+  SELECT id, app, excluded, title,
     MAX(started_at, @from) AS start,
     MIN(COALESCE(ended_at, @to), @to) AS "end",
     started_at, ended_at, follows,
@@ -169,9 +198,13 @@ sessions AS (
  * would let a session run on through every other app to its own app's next
  * focus.
  */
-const APP_FILTER = "(@anyApp = 1 OR app IS @app)";
+const APP_FILTER = "(@anyApp = 1 OR (app IS @app AND excluded = 0))";
 
-const SESSION_COLUMNS = `id, app, title, start, "end", started_at, ended_at, follows`;
+const SESSION_COLUMNS = `id, app, excluded, title, start, "end", started_at, ended_at, follows`;
+
+/** Where the session running at @from began. Call with @to = @from + 1. */
+export const RUNNING_SESSION_SQL = `${SESSIONS_CTE}
+SELECT started_at FROM sessions WHERE started_at < @from`;
 
 /** Newest first, strictly before the cursor. */
 export const SESSIONS_BEFORE_SQL = `${SESSIONS_CTE}
@@ -196,19 +229,20 @@ export const SUMMARY_SQL = `${SESSIONS_CTE},
 s AS MATERIALIZED (SELECT * FROM sessions)
 SELECT * FROM (
   SELECT 'total' AS kind, SUM("end" - start) AS ms, SUM(is_switch) AS n,
-    NULL AS id, NULL AS app, NULL AS title, NULL AS start, NULL AS "end",
+    NULL AS id, NULL AS app, NULL AS excluded, NULL AS title, NULL AS start, NULL AS "end",
     NULL AS started_at, NULL AS ended_at, NULL AS follows
   FROM s
   UNION ALL
-  SELECT 'app', SUM("end" - start), COUNT(*), NULL, app, NULL, NULL, NULL, NULL, NULL, NULL
-  FROM s GROUP BY app
+  SELECT 'app', SUM("end" - start), COUNT(*),
+    NULL, app, excluded, NULL, NULL, NULL, NULL, NULL, NULL
+  FROM s GROUP BY app, excluded
   UNION ALL
   SELECT * FROM (
     SELECT 'longest', "end" - start, 1, ${SESSION_COLUMNS}
     FROM s ORDER BY "end" - start DESC, start DESC LIMIT 1
   )
 )
-ORDER BY kind, ms DESC, app`;
+ORDER BY kind, ms DESC, app, excluded`;
 
 /**
  * Active time per app for each interval between consecutive @boundaries (a
@@ -219,9 +253,9 @@ export const ROLLUP_SQL = `${SESSIONS_CTE},
 intervals AS MATERIALIZED (
   SELECT key AS i, value AS lo, LEAD(value) OVER (ORDER BY key) AS hi FROM json_each(@boundaries)
 ),
-s AS MATERIALIZED (SELECT app, start, "end" FROM sessions)
-SELECT i, app, SUM(MIN("end", hi) - MAX(start, lo)) AS ms, COUNT(*) AS n
+s AS MATERIALIZED (SELECT app, excluded, start, "end" FROM sessions)
+SELECT i, app, excluded, SUM(MIN("end", hi) - MAX(start, lo)) AS ms, COUNT(*) AS n
 FROM intervals CROSS JOIN s ON s.start < hi AND s."end" > lo
 WHERE hi IS NOT NULL
-GROUP BY i, app
-ORDER BY i, ms DESC, app`;
+GROUP BY i, app, excluded
+ORDER BY i, ms DESC, app, excluded`;

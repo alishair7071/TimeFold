@@ -8,7 +8,7 @@ import {
   SummaryQuery,
 } from "../src/index.js";
 
-const valid = {
+const identity = {
   v: PROTOCOL_VERSION,
   type: "focus",
   ts: 1_764_345_600_123,
@@ -17,6 +17,7 @@ const valid = {
   exe_path: String.raw`C:\Program Files\Google\Chrome\Application\chrome.exe`,
   title: "TimeFold — GitHub",
 } as const;
+const valid = { ...identity, excluded: false } as const;
 
 describe("CaptureEvent", () => {
   it("accepts a valid focus event", () => {
@@ -31,14 +32,24 @@ describe("CaptureEvent", () => {
     expect(CaptureEvent.safeParse({ ...valid, title: "" }).success).toBe(true);
   });
 
+  it("an excluded focus names nothing, and any other names its window", () => {
+    const nothing = { pid: null, app: null, exe_path: null, title: null };
+    expect(CaptureEvent.safeParse({ ...valid, ...nothing, excluded: true }).success).toBe(true);
+    expect(CaptureEvent.safeParse({ ...valid, excluded: true }).success).toBe(false);
+    expect(CaptureEvent.safeParse({ ...valid, ...nothing, pid: 4, excluded: true }).success).toBe(
+      false,
+    );
+    expect(CaptureEvent.safeParse({ ...valid, title: null }).success).toBe(false);
+  });
+
   it("accepts a title_change with the same identity fields as focus", () => {
-    const event = { ...valid, type: "title_change", title: "Inbox (3)" };
+    const event = { ...identity, type: "title_change", title: "Inbox (3)" };
     expect(CaptureEvent.parse(event)).toEqual(event);
   });
 
   it("accepts a text snapshot, and rejects one without text or with a bad hash", () => {
     const snapshot = {
-      ...valid,
+      ...identity,
       type: "text_snapshot",
       text: "hello",
       text_hash: "a".repeat(64),
@@ -88,7 +99,10 @@ describe("CaptureEvent", () => {
 
 describe("StoredEvent", () => {
   it("accepts a phase 1 focus row (no exe_path column yet, read back as null)", () => {
-    const row = { id: 7, type: "focus", ts: 1, pid: 4, app: "code.exe", exe_path: null, title: "" };
+    const row = {
+      ...{ id: 7, type: "focus", ts: 1, pid: 4, app: "code.exe" },
+      ...{ exe_path: null, title: "", excluded: false },
+    };
     expect(StoredEvent.parse(row)).toEqual(row);
   });
 

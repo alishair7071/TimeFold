@@ -1,4 +1,4 @@
-import type { AppTotal } from "@timefold/contracts";
+import { appKey, type AppTotal } from "@timefold/contracts";
 import { identifyApp, type AppTone } from "./app-identity";
 import { AppTile } from "./components/AppTile";
 import { formatDuration } from "./format-duration";
@@ -25,11 +25,11 @@ export function TopApps({ apps, activeMs }: { apps: AppTotal[]; activeMs: number
   return (
     <ol className="flex flex-col gap-5">
       {apps.slice(0, SHOWN).map((total) => {
-        const app = identifyApp(total.app);
+        const app = identifyApp(total);
         const share = activeMs > 0 ? total.activeMs / activeMs : 0;
         return (
-          <li key={total.app ?? "unknown"} className="flex items-center gap-4">
-            <AppTile app={total.app} />
+          <li key={appKey(total)} className="flex items-center gap-4">
+            <AppTile app={total} />
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="truncate text-card-title font-semibold">{app.name}</p>

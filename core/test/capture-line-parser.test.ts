@@ -10,6 +10,7 @@ const event = {
   app: "Code.exe",
   exe_path: "C:\\Program Files\\Microsoft VS Code\\Code.exe",
   title: "main.ts — TimeFold",
+  excluded: false,
 };
 
 describe("parseCaptureLine", () => {

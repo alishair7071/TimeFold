@@ -1,3 +1,5 @@
+import type { AppRef } from "@timefold/contracts";
+
 export type AppTone = "vscode" | "chrome" | "slack" | "word" | "other";
 
 export interface AppIdentity {
@@ -23,8 +25,16 @@ const KNOWN_APPS: Record<string, AppIdentity> = {
 /** Capture couldn't read the process's path (rare: see capture's README). */
 const UNKNOWN_APP: AppIdentity = { name: "Unknown app", initials: "?", tone: "other" };
 
-/** `app` is the full executable path from a focus event, or null. */
-export function identifyApp(app: string | null): AppIdentity {
+/** An app you excluded: there is time, and nothing that says whose. */
+const PRIVATE_APP: AppIdentity = { name: "Private app", initials: "", tone: "other" };
+
+/** An app known by its file name, e.g. from a search result. */
+export function namedApp(app: string | null): AppRef {
+  return { app, excluded: false };
+}
+
+export function identifyApp({ app, excluded }: AppRef): AppIdentity {
+  if (excluded) return PRIVATE_APP;
   if (app === null) return UNKNOWN_APP;
 
   // Windows paths, so split on both separators.

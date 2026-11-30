@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 function focus(ts: number, app: string, title: string): NewEvent {
-  return { v: 1, type: "focus", ts, pid: 1, app, exe_path: null, title };
+  return { v: 1, type: "focus", ts, pid: 1, app, exe_path: null, title, excluded: false };
 }
 function titleChange(ts: number, app: string, title: string): NewEvent {
   return { v: 1, type: "title_change", ts, pid: 1, app, exe_path: null, title };
@@ -195,11 +195,12 @@ describe("migration 004", () => {
     insert.run("focus", at(0), "Budget spreadsheet");
     insert.run("title_change", at(5), "Holiday plans");
     insert.run("focus", at(60), "");
-    const rows = db.prepare("SELECT * FROM events").all();
+    const columns = "id, type, ts, pid, app, exe_path, title";
+    const rows = db.prepare(`SELECT ${columns} FROM events`).all();
     db.close();
 
     const upgraded = new SqliteEventStore(path);
-    expect(upgraded.migrationReport.applied).toEqual([4]);
+    expect(upgraded.migrationReport.applied).toEqual([4, 5]);
     const find = (match: string) =>
       upgraded.search({ match, from: 0, to: at(100), limit: 5, offset: 0 }).hits;
     expect(find('"budget"')).toHaveLength(1);
@@ -207,7 +208,7 @@ describe("migration 004", () => {
     upgraded.close();
 
     const check = new Database(path);
-    expect(check.prepare("SELECT * FROM events").all()).toEqual(rows);
+    expect(check.prepare(`SELECT ${columns} FROM events`).all()).toEqual(rows);
     // FTS5's own check that the index matches its content.
     check.exec("INSERT INTO search_index (search_index, rank) VALUES ('integrity-check', 1)");
     // Deleting an event takes its title out of the index (retention will need it).

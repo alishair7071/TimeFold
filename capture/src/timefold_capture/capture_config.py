@@ -10,6 +10,7 @@ from pathlib import Path
 class CaptureConfig:
     config_dir: Path
     log_level: int
+    standalone: bool
 
     @property
     def log_file(self) -> Path:
@@ -32,6 +33,12 @@ def parse_config(argv: list[str]) -> CaptureConfig:
         default="INFO",
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
     )
+    parser.add_argument(
+        "--standalone",
+        action="store_true",
+        help="Record without waiting for a config on stdin. For trying capture in a "
+        "terminal: nothing is excluded, not even password managers.",
+    )
     args = parser.parse_args(argv)
 
     config_dir: Path = args.config_dir
@@ -40,4 +47,5 @@ def parse_config(argv: list[str]) -> CaptureConfig:
     return CaptureConfig(
         config_dir=config_dir,
         log_level=logging.getLevelNamesMapping()[args.log_level],
+        standalone=args.standalone,
     )

@@ -34,7 +34,7 @@ export function HomeSearchBox({ hotkey, onSearch }: HomeSearchBoxProps) {
       {/* Shown only when the shortcut works; the sidebar warns when it doesn't. */}
       {hotkey?.registered === true && (
         <kbd className="shrink-0 rounded-[7px] border border-border bg-page px-2 py-0.5 font-sans text-meta font-semibold text-ink-secondary">
-          {hotkey.label}
+          {hotkey.hotkey.replaceAll("+", " ")}
         </kbd>
       )}
     </form>

@@ -17,7 +17,7 @@ import { TitleChangeEvent } from "./title-change-event.js";
  * Adding an event type is one new schema plus one entry in this array, and every
  * consumer that switches on `type` gets a compile error until it handles it.
  *
- * capture_started / capture_stopped are deliberately absent: core writes those
+ * capture_started, capture_paused and the like are deliberately absent: core writes those
  * itself (see core-events.ts). Capture can't report its own crash.
  */
 export const CaptureEvent = z

@@ -7,7 +7,8 @@
 ## Shape
 
 - `EventStore` ([event-store.ts](src/event-store.ts)) is the interface core uses.
-- `SqliteEventStore` is its one implementation, built on `better-sqlite3`.
+- `SqliteEventStore` is its one implementation, built on `better-sqlite3`. It never waits for another writer: a write that can't go ahead throws `StoreBusyError`.
+- `HistoryMaintenance` ([history-maintenance.ts](src/history-maintenance.ts)) deletes, on a connection of its own, in small steps.
 - WAL mode is on, so readers never wait for writers. You can open the file in a SQLite client while the app runs.
 - `insertBatch` writes a whole batch in one transaction: all of it or none.
 
@@ -19,6 +20,9 @@
 | `runs`              | One row per core run, for crash recovery ([ADR 7](../docs/adr/0007-durations-computed-on-read.md))                |
 | `text_snapshots`    | Text that was on screen, each linked to the focus event it belongs to                                             |
 | `search_index`      | Full-text index over texts and titles, kept up to date by triggers ([ADR 10](../docs/adr/0010-search-index.md))   |
+| `settings`          | One JSON document and its revision                                                                                |
+| `app_state`         | The pause under way, and how much deleted text is still in the index                                              |
+| `pins`              | Time ranges never deleted automatically                                                                           |
 | `schema_migrations` | Applied migrations and their checksums                                                                            |
 
 ## Durations

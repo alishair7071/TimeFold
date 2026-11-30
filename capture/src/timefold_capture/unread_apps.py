@@ -1,5 +1,8 @@
 """What is never read, built in. Sessions and titles are still recorded.
 
+Password managers are not here: core excludes them entirely (BUILT_IN_EXCLUSIONS
+in contracts), so not even their titles are recorded.
+
 KNOWN GAPS, deliberately not guessed at:
 - Chrome Incognito. Its window title looks like any other. Only a toolbar button
   differs, by a translated name and an internal class name, which can change
@@ -7,11 +10,9 @@ KNOWN GAPS, deliberately not guessed at:
 - Firefox private windows: not verified on a machine with Firefox installed.
 """
 
-# Password managers; and TimeFold itself, whose search results would otherwise
-# be captured and found again by the next search.
-UNREAD_APPS = frozenset(
-    {"1password.exe", "bitwarden.exe", "keepass.exe", "keepassxc.exe", "timefold.exe"}
-)
+# TimeFold itself: its search results would otherwise be captured, and found again
+# by the next search.
+UNREAD_APPS = frozenset({"timefold.exe"})
 
 # Edge puts this in the window title, untranslated.
 _EDGE = "msedge.exe"

@@ -75,15 +75,14 @@ function* dayEvents(midnight: number, count: number, random: () => number): Gene
     const switching = i === lunchTo || random() < 0.33;
     // The square makes early apps far more common, as in real use.
     if (switching) app = APPS[Math.floor(random() ** 2 * APPS.length)] ?? APPS[0];
-    yield {
+    const window = {
       v: 1,
-      type: switching ? "focus" : "title_change",
-      ts,
-      pid: 1000,
-      app: app.exe,
-      exe_path: `C:\\Program Files\\${app.exe}`,
+      ...{ ts, pid: 1000, app: app.exe, exe_path: `C:\\Program Files\\${app.exe}` },
       title: `${app.title} (${String(i)})`,
-    };
+    } as const;
+    yield switching
+      ? { ...window, type: "focus", excluded: false }
+      : { ...window, type: "title_change" };
   }
   yield { type: "capture_stopped", ts: start + 14 * HOUR, pid: 4321 };
 }

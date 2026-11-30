@@ -1,20 +1,20 @@
 # ui
 
-**Owns:** what you see. In phase 4:
+**Owns:** what you see. In phase 5, stage A:
 
 - **Home**: active time (vs the same time yesterday), apps used and window switches, longest focus, activity by hour, recent sessions, top apps. Refreshes every 10 s.
 - **Timeline**: one whole local day (00:00 to 24:00), one lane per app, a playhead, the sessions list and a detail panel. Blocks are merged for display only ([timeline-layout.ts](src/timeline-layout.ts)); the list and playhead use the real sessions. Keys: ← → sessions, Shift+← → days, T for today. Today updates live from core's change stream ([read-stream.ts](src/read-stream.ts)).
 - **Search**: as you type, with time and app filters, a preview of the captured text, and "Show in timeline". Captured text is always rendered as plain text, never as HTML.
+- **Settings** ([settings/](src/settings/)): what is recorded, how long it is kept, apps never recorded, the hotkey, deleting history. Anything that deletes asks first.
 - **Event log** (under "Debug" in the sidebar): every raw event, including idle, lock and restart markers. Useful for checking why a duration came out as it did.
-- A recording-status card in the sidebar.
+- The sidebar's recording card, which pauses and resumes, and the storage meter.
 
 "Today" is computed here, local midnight to now ([local-time.ts](src/local-time.ts)), and sent to core as UTC. Cards from the design that need later phases (Moments saved, Recent moments, Week views) are left out, not faked.
 
 ## Design system
 
 - **Tokens** live in [src/index.css](src/index.css) as a Tailwind `@theme`: colours, radii, shadow and type scale from the design reference. Tailwind's default palette is switched off, so only token colours exist (`bg-accent-soft`, `text-ink-secondary`, `bg-app-vscode-soft`).
-- **Shared components** live in [src/components/](src/components/): `Card`, `StatCard`, `AppTile`, `Toggle`, `Pill`, `SegmentedControl`, `NavItem`. `Toggle` is built but not used yet: it is for the Settings page in a later phase.
-- **Font:** Plus Jakarta Sans from `@fontsource`, bundled into `dist/`. Icons come from `lucide-react` at 18px, stroke 2.
+- **Shared components** live in [src/components/](src/components/): `Card`, `StatCard`, `AppTile`, `Toggle`, `Pill`, `SegmentedControl`, `NavItem`.- **Font:** Plus Jakarta Sans from `@fontsource`, bundled into `dist/`. Icons come from `lucide-react` at 18px, stroke 2.
 - **App names and colours** come from [src/app-identity.ts](src/app-identity.ts). VS Code, Chrome, Slack and Word have their own colours; other apps are grey. **Logos** are each program's own icon, fetched from core ([app-icon-cache.ts](src/app-icon-cache.ts)), with initials where there is none.
 
 **May import:** `contracts` (types and response validation). All data comes from core over HTTP. It never touches the database or the filesystem.

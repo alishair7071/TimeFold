@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { EventStore } from "@timefold/storage";
 import type { Logger } from "pino";
@@ -62,11 +62,26 @@ export class AppIcons {
     }
   }
 
+  /** Forgets an app's icon. Before its history is deleted: that is how it is found. */
+  async remove(exe: string): Promise<void> {
+    const exePath = this.#store.latestExePath(exe);
+    if (exePath === null) return;
+    this.#known.delete(exePath);
+    await rm(this.#file(exePath), { force: true });
+  }
+
+  async removeAll(): Promise<void> {
+    this.#known.clear();
+    await rm(this.#dir, { recursive: true, force: true });
+  }
+
+  #file(exePath: string): string {
+    const name = createHash("sha256").update(exePath.toLowerCase()).digest("hex");
+    return join(this.#dir, `${name}.png`);
+  }
+
   async #load(exePath: string): Promise<Buffer | null> {
-    const file = join(
-      this.#dir,
-      `${createHash("sha256").update(exePath.toLowerCase()).digest("hex")}.png`,
-    );
+    const file = this.#file(exePath);
     const [storedAt, programAt] = await Promise.all([modifiedAt(file), modifiedAt(exePath)]);
     if (storedAt !== null && (programAt === null || storedAt >= programAt)) return readFile(file);
     if (programAt === null) return null;

@@ -1,15 +1,33 @@
-import type { HotkeyStatus, StatusResponse } from "@timefold/contracts";
-import { Clock, House, ScrollText, Search, TextAlignStart, TriangleAlert } from "lucide-react";
+import type { HotkeyStatus, Settings, StatusResponse, StorageUsage } from "@timefold/contracts";
+import {
+  Clock,
+  House,
+  ScrollText,
+  Search,
+  SlidersHorizontal,
+  TextAlignStart,
+  TriangleAlert,
+} from "lucide-react";
 import { NavItem } from "./components/NavItem";
+import type { ApiClient } from "./create-api-client";
 import { RecordingCard } from "./RecordingCard";
+import { StorageMeter } from "./StorageMeter";
+import { useNow } from "./use-now";
 import type { PollState } from "./use-polling";
 
-export type Page = "home" | "timeline" | "search" | "event-log";
+const NOW_TICK_MS = 30_000;
+
+export type Page = "home" | "timeline" | "search" | "settings" | "event-log";
 
 interface SidebarProps {
+  api: ApiClient;
   page: Page;
   onNavigate: (page: Page) => void;
   status: PollState<StatusResponse>;
+  onStatusChanged: () => void;
+  /** Null until loaded. */
+  settings: Settings | null;
+  storage: StorageUsage | null;
   /** Absent in a plain browser, where there is no shortcut. */
   hotkey: HotkeyStatus | undefined;
 }
@@ -17,10 +35,20 @@ interface SidebarProps {
 /**
  * Brand, navigation and recording status.
  *
- * Main pages at the top; Settings arrives with the phase that needs it. Debug
- * tools sit apart at the bottom, so they never read as part of the product.
+ * Main pages at the top. Debug tools sit apart at the bottom, so they never read
+ * as part of the product.
  */
-export function Sidebar({ page, onNavigate, status, hotkey }: SidebarProps) {
+export function Sidebar({
+  api,
+  page,
+  onNavigate,
+  status,
+  onStatusChanged,
+  settings,
+  storage,
+  hotkey,
+}: SidebarProps) {
+  const now = useNow(NOW_TICK_MS);
   return (
     <aside className="fixed inset-y-0 left-0 flex w-sidebar flex-col border-r border-border bg-surface px-5 py-7">
       <div className="mb-8 flex items-center gap-3.5 px-2">
@@ -55,6 +83,14 @@ export function Sidebar({ page, onNavigate, status, hotkey }: SidebarProps) {
             onNavigate("search");
           }}
         />
+        <NavItem
+          icon={SlidersHorizontal}
+          label="Settings"
+          active={page === "settings"}
+          onSelect={() => {
+            onNavigate("settings");
+          }}
+        />
       </nav>
 
       <div className="mt-auto">
@@ -78,10 +114,15 @@ export function Sidebar({ page, onNavigate, status, hotkey }: SidebarProps) {
             className="mb-3 flex gap-2.5 rounded-control border border-danger-border bg-danger-soft px-3.5 py-2.5 text-meta text-danger-ink"
           >
             <TriangleAlert size={16} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />
-            <span>Shortcut unavailable — another app is using {hotkey.label}</span>
+            <span>
+              Shortcut unavailable — another app is using {hotkey.hotkey.replaceAll("+", " ")}
+            </span>
           </p>
         )}
-        <RecordingCard state={status} />
+        <RecordingCard api={api} state={status} now={now} onChanged={onStatusChanged} />
+        {storage !== null && settings !== null && (
+          <StorageMeter storage={storage} settings={settings} now={now} />
+        )}
       </div>
     </aside>
   );

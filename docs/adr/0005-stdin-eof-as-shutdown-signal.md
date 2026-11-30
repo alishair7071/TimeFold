@@ -1,6 +1,6 @@
 # 5. stdin end-of-file is the shutdown signal
 
-**Status:** accepted (phase 1)
+**Status:** accepted (phase 1). Since phase 5, core also writes control messages to capture's stdin ([ADR 12](0012-settings-and-the-control-channel.md)). What its end means is unchanged.
 
 ## Context
 

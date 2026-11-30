@@ -1,11 +1,12 @@
 import { BrowserWindow } from "electron";
-import { OPEN_TIMELINE_CHANNEL } from "./bridge-channel";
+import { OPEN_SEARCH_CHANNEL } from "./bridge-channel";
 
 export interface MainWindow {
   show(): void;
   toggle(): void;
-  /** The global shortcut: shows the Timeline at now, or hides the window if it has focus. */
-  toggleTimeline(): void;
+  hide(): void;
+  /** The global shortcut: shows Search, or hides the window if it has focus. */
+  toggleSearch(): void;
   /** Lets the next close actually close instead of hiding (used on quit). */
   allowClose(): void;
 }
@@ -55,14 +56,15 @@ export function createMainWindow(options: {
   return {
     show,
     toggle: () => (window.isVisible() ? window.hide() : show()),
-    toggleTimeline: () => {
+    hide: () => window.hide(),
+    toggleSearch: () => {
       // Focused, not visible: a window behind others should come to the front.
       if (window.isFocused()) {
         window.hide();
         return;
       }
       // While the page is still loading, nobody listens yet, so it opens on Home.
-      window.webContents.send(OPEN_TIMELINE_CHANNEL);
+      window.webContents.send(OPEN_SEARCH_CHANNEL);
       show();
     },
     allowClose: () => {

@@ -13,6 +13,8 @@ export const StatusResponse = z.strictObject({
   restartCount: z.int().nonnegative(),
   /** When core last received a valid event from capture; null if never this run. */
   lastEventAt: EpochMs.nullable(),
+  /** You paused reading text from the screen. Everything else is still recorded. */
+  textReadingPaused: z.boolean(),
 });
 
 export type StatusResponse = z.infer<typeof StatusResponse>;

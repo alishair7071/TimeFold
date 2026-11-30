@@ -1,9 +1,10 @@
 """What the Win32 callbacks and the idle monitor hand to the event worker.
 
 Every source of events (two WinEvent hooks, the hidden window's WndProc, the
-idle monitor) puts a small raw signal on ONE queue, and one thread, the event
-worker, turns them into contract events. One consumer means stdout order is
-exactly the order things happened, with no locking between producers.
+idle monitor, the text reader) puts a small raw signal on ONE queue, and one
+thread, the event worker, turns them into contract events. One consumer means
+stdout order is exactly the order things happened, with no locking between
+producers.
 
 Raw signals carry only what is cheap to read at the moment: a window handle,
 a kind, a timestamp. Titles and process paths are looked up later, on the
@@ -14,6 +15,8 @@ import queue
 import time
 from dataclasses import dataclass
 from typing import Literal
+
+from timefold_capture.capture_scheduler import Page
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,7 +47,17 @@ class PresenceChanged:
     ts: int
 
 
-RawSignal = ForegroundChanged | TitleChanged | PresenceChanged
+@dataclass(frozen=True, slots=True)
+class TextRead:
+    """The text reader's answer. `text` is None if the page was unreadable this time."""
+
+    page: Page
+    ts: int  # when it was asked for
+    text: str | None
+    truncated: bool
+
+
+RawSignal = ForegroundChanged | TitleChanged | PresenceChanged | TextRead
 
 # SimpleQueue.put never blocks and never raises, which is exactly what a
 # callback running inside Win32 needs.

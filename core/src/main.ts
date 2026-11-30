@@ -23,6 +23,7 @@ import { createServer } from "./http/create-server.js";
 import { RollupService } from "./rollup-service.js";
 import { startRunHeartbeat } from "./run-heartbeat.js";
 import { installShutdown } from "./shutdown.js";
+import { TextReadingSwitch } from "./text-reading.js";
 
 /**
  * Bind to the IPv4 loopback literal, never "localhost". "localhost" can resolve
@@ -68,6 +69,8 @@ feed.subscribe(({ from }) => rollups.invalidateFrom(from));
 const captureProgram = resolveCapturePath(config.captureBin);
 const icons = new AppIcons({ store, program: captureProgram, dataDir: config.dataDir, logger });
 
+const textReading = new TextReadingSwitch(config.dataDir, logger);
+
 const batcher = new EventBatcher({
   store,
   logger,
@@ -97,7 +100,8 @@ const server = createServer({
   rollups,
   icons,
   streams,
-  status: () => supervisor.status(),
+  textReading,
+  status: () => ({ ...supervisor.status(), textReadingPaused: textReading.paused }),
   logger,
 });
 

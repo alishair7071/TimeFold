@@ -171,6 +171,10 @@ GetWindowTextW = user32.GetWindowTextW
 GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 GetWindowTextW.restype = ctypes.c_int
 
+GetWindowRect = user32.GetWindowRect
+GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+GetWindowRect.restype = wintypes.BOOL
+
 GetWindowThreadProcessId = user32.GetWindowThreadProcessId
 GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
 GetWindowThreadProcessId.restype = wintypes.DWORD

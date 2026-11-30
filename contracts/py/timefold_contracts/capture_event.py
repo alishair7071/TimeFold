@@ -120,6 +120,27 @@ class SystemResumeEvent(BaseModel):
     ts: Annotated[int, Field(ge=0, le=9007199254740991)]
 
 
+class TextSnapshotEvent(BaseModel):
+    """
+    Text visible in the foreground window.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    v: Literal[1]
+    type: Literal['text_snapshot']
+    ts: Annotated[int, Field(ge=0, le=9007199254740991)]
+    pid: Annotated[int, Field(ge=0, le=9007199254740991)]
+    app: str | None
+    exe_path: str | None
+    title: str
+    text: Annotated[str, Field(max_length=60000, min_length=1)]
+    text_hash: Annotated[str, Field(pattern='^[0-9a-f]{64}$')]
+    char_count: Annotated[int, Field(gt=0, le=9007199254740991)]
+    truncated: bool
+
+
 class CaptureEvent(
     RootModel[
         FocusEvent
@@ -130,6 +151,7 @@ class CaptureEvent(
         | SessionUnlockEvent
         | SystemSuspendEvent
         | SystemResumeEvent
+        | TextSnapshotEvent
     ]
 ):
     root: Annotated[
@@ -140,6 +162,7 @@ class CaptureEvent(
         | SessionLockEvent
         | SessionUnlockEvent
         | SystemSuspendEvent
-        | SystemResumeEvent,
+        | SystemResumeEvent
+        | TextSnapshotEvent,
         Field(description="One line of capture's stdout.", title='CaptureEvent'),
     ]

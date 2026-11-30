@@ -8,12 +8,28 @@
 # time. One-folder is a single process that starts instantly.
 # ruff: noqa
 
+# comtypes writes Python code for a COM library the first time it is used. An
+# installed program can't do that, so it happens here and is packaged.
+import comtypes.client
+
+comtypes.client.GetModule("UIAutomationCore.dll")
+import comtypes.gen, pathlib
+
+COM_MODULES = ["comtypes.gen"] + [
+    f"comtypes.gen.{p.stem}"
+    for folder in comtypes.gen.__path__
+    for p in pathlib.Path(folder).glob("*.py")
+    if p.stem != "__init__"
+]
+
 a = Analysis(
     ["src/timefold_capture/__main__.py"],
     # Import from source directly rather than relying on the venv's editable
     # installs, which PyInstaller's import analysis does not always follow.
     pathex=["src", "../contracts/py"],
-    hiddenimports=[],
+    # Imported inside a function, after COM is configured (text_reader.py), and
+    # generated rather than shipped: the analysis can't find it by itself.
+    hiddenimports=["comtypes.client", "comtypes.stream", *COM_MODULES],
     excludes=["tkinter", "unittest", "pydoc", "pytest"],
     noarchive=False,
 )

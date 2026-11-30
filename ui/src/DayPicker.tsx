@@ -38,6 +38,8 @@ export function DayPicker({ api, selected, today, onPick }: DayPickerProps) {
     };
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
+      // Otherwise the same key press would also hide the window.
+      event.preventDefault();
       setOpen(false);
       trigger.current?.focus();
     };

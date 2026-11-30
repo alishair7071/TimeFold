@@ -13,6 +13,12 @@
  *   - capture_started                            (defensive: a run with no stop)
  *   - the query's `to` bound.
  *
+ * A session shorter than MIN_SESSION_MS is not a session: passing through a
+ * window on the way to another is not using it. Its time is counted nowhere,
+ * it is no window switch, and nothing is dropped from the event log, so the
+ * threshold can change and all history follows. The REAL length counts, not the
+ * clipped one, or a session crossing midnight could lose its shorter side.
+ *
  * A focus event that happens while a pause is open (idle, locked or asleep)
  * starts nothing. Example: the lock screen (LockApp.exe) takes focus right
  * after you lock. Pauses close on idle_end / session_unlock / system_resume,
@@ -29,14 +35,16 @@
  *
  * title_change never ends a session: same window, new title.
  *
- * A "switch" is a session that begins straight after another session, not
- * after a pause or a restart.
+ * A "switch" is a session that begins straight after another one, not after a
+ * pause or a restart. Coming back to the same app and title after a visit too
+ * short to count is not a switch: nothing that counts was in between.
  *
  * TIME RANGES
  * `from` and `to` are UTC epoch ms from the caller. Nothing here knows the
  * user's timezone. Each session has two pairs of times:
  *   start, end              clipped to [from, to): this range's share of it
  *   started_at, ended_at    the real ones; ended_at is NULL while it is open
+ * @asOf is the current time, for the length so far of a session still open.
  *
  * WHERE READING STARTS
  * At the last focus before `from`, however long ago: that focus may be the
@@ -45,6 +53,9 @@
  * fixed lookback window. (Phase 2 had one, 24 h, and a popup during a
  * weekend away counted as hours of activity.)
  */
+
+/** Shorter than this is passing through, not a session. Change it and all history follows. */
+export const MIN_SESSION_MS = 2_000;
 
 /** Must match the events_boundary index in migration 003, word for word. */
 const SESSION_TYPES =
@@ -56,7 +67,8 @@ const BOUNDARY_TYPES =
 
 /**
  * Every session overlapping [@from, @to), clipped to it. Columns: id, app,
- * title, start, end, started_at, ended_at, is_switch.
+ * title, start, end, started_at, ended_at, follows, is_switch. Parameters: @from,
+ * @to, @asOf.
  *
  * Step by step:
  *   lo   where reading starts (see above).
@@ -66,8 +78,10 @@ const BOUNDARY_TYPES =
  *        pause so far. A pause is open when its latest open is after its
  *        latest close.
  *   bd   only the boundary events, each marked paused or not.
- *   seq  for each boundary, when the next boundary happens (LEAD) and what
- *        came before it (LAG).
+ *   seq  for each boundary, when the next one happens (LEAD), and its stretch:
+ *        a number that goes up at every pause, so two sessions in the same
+ *        stretch have no pause between them.
+ *   kept the sessions long enough to count, and what came before each.
  *
  * App and title are joined at the end, so the sorts carry only small rows.
  */
@@ -113,10 +127,9 @@ bd AS (
   WHERE type IN (${BOUNDARY_TYPES})
 ),
 seq AS (
-  SELECT id, type, ts, paused,
+  SELECT id, type, ts, pos, paused,
     LEAD(ts) OVER by_pos AS next_ts,
-    LAG(type) OVER by_pos AS prior_type,
-    LAG(paused) OVER by_pos AS prior_paused
+    SUM(type <> 'focus' OR paused) OVER by_pos AS stretch
   FROM bd
   WINDOW by_pos AS (ORDER BY pos)
 ),
@@ -125,16 +138,29 @@ after_to(ts) AS MATERIALIZED (
   WHERE e.ts >= @to AND e.type IN (${SESSION_TYPES}) AND e.type IN (${BOUNDARY_TYPES})
   ORDER BY e.ts LIMIT 1
 ),
+real AS (
+  SELECT id, ts AS started_at, pos, stretch,
+    COALESCE(next_ts, (SELECT ts FROM after_to)) AS ended_at
+  FROM seq
+  WHERE type = 'focus' AND NOT paused
+),
+kept AS (
+  SELECT r.id, r.started_at, r.ended_at, e.app, COALESCE(e.title, '') AS title,
+    COALESCE(LAG(r.stretch) OVER by_pos = r.stretch, 0) AS follows,
+    LAG(r.ended_at) OVER by_pos = r.started_at AS touches,
+    (LAG(e.app) OVER by_pos IS e.app AND LAG(e.title) OVER by_pos IS e.title) AS same_page
+  FROM real AS r JOIN events AS e ON e.id = r.id
+  WHERE COALESCE(r.ended_at, @asOf) - r.started_at >= ${String(MIN_SESSION_MS)}
+  WINDOW by_pos AS (ORDER BY r.pos)
+),
 sessions AS (
-  SELECT seq.id, e.app, COALESCE(e.title, '') AS title,
-    MAX(seq.ts, @from) AS start,
-    MIN(COALESCE(seq.next_ts, @to), @to) AS "end",
-    seq.ts AS started_at,
-    COALESCE(seq.next_ts, (SELECT ts FROM after_to)) AS ended_at,
-    COALESCE(seq.ts >= @from AND prior_type = 'focus' AND NOT prior_paused, 0) AS is_switch
-  FROM seq JOIN events AS e ON e.id = seq.id
-  WHERE seq.type = 'focus' AND NOT seq.paused
-    AND MIN(COALESCE(seq.next_ts, @to), @to) > MAX(seq.ts, @from)
+  SELECT id, app, title,
+    MAX(started_at, @from) AS start,
+    MIN(COALESCE(ended_at, @to), @to) AS "end",
+    started_at, ended_at, follows,
+    (started_at >= @from AND follows AND (touches OR NOT same_page)) AS is_switch
+  FROM kept
+  WHERE MIN(COALESCE(ended_at, @to), @to) > MAX(started_at, @from)
 )
 `;
 
@@ -145,7 +171,7 @@ sessions AS (
  */
 const APP_FILTER = "(@anyApp = 1 OR app IS @app)";
 
-const SESSION_COLUMNS = `id, app, title, start, "end", started_at, ended_at`;
+const SESSION_COLUMNS = `id, app, title, start, "end", started_at, ended_at, follows`;
 
 /** Newest first, strictly before the cursor. */
 export const SESSIONS_BEFORE_SQL = `${SESSIONS_CTE}
@@ -171,10 +197,10 @@ s AS MATERIALIZED (SELECT * FROM sessions)
 SELECT * FROM (
   SELECT 'total' AS kind, SUM("end" - start) AS ms, SUM(is_switch) AS n,
     NULL AS id, NULL AS app, NULL AS title, NULL AS start, NULL AS "end",
-    NULL AS started_at, NULL AS ended_at
+    NULL AS started_at, NULL AS ended_at, NULL AS follows
   FROM s
   UNION ALL
-  SELECT 'app', SUM("end" - start), COUNT(*), NULL, app, NULL, NULL, NULL, NULL, NULL
+  SELECT 'app', SUM("end" - start), COUNT(*), NULL, app, NULL, NULL, NULL, NULL, NULL, NULL
   FROM s GROUP BY app
   UNION ALL
   SELECT * FROM (

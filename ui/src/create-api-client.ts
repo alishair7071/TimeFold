@@ -1,7 +1,10 @@
 import {
   EventsResponse,
   RollupsResponse,
+  SearchResponse,
+  SessionSnapshotResponse,
   SessionsResponse,
+  SnapshotResponse,
   StatusResponse,
   SummaryResponse,
   type UiBridge,
@@ -15,14 +18,30 @@ export interface SessionsOptions {
   after?: string;
 }
 
+export interface SearchOptions {
+  q: string;
+  from?: number | undefined;
+  app?: string | undefined;
+  cursor?: string | undefined;
+}
+
 export interface ApiClient {
   fetchEvents(limit: number): Promise<EventsResponse>;
   fetchStatus(): Promise<StatusResponse>;
   fetchSummary(range: TimeRange): Promise<SummaryResponse>;
   fetchSessions(range: TimeRange, options: SessionsOptions): Promise<SessionsResponse>;
   fetchRollups(boundaries: readonly number[]): Promise<RollupsResponse>;
+  search(options: SearchOptions, signal: AbortSignal): Promise<SearchResponse>;
+  /** A captured text, with the words of `q` marked. */
+  fetchSnapshot(id: number, q: string, signal: AbortSignal): Promise<SnapshotResponse>;
+  fetchSessionSnapshot(sessionId: number, signal: AbortSignal): Promise<SessionSnapshotResponse>;
   /** The app's own icon as PNG, or null if it has none. */
   fetchAppIcon(app: string): Promise<Blob | null>;
+}
+
+interface RequestOptions {
+  body?: unknown;
+  signal?: AbortSignal;
 }
 
 /**
@@ -34,7 +53,7 @@ export function createApiClient(bridge: UiBridge): ApiClient {
   async function request<T>(
     path: string,
     schema: { parse: (data: unknown) => T },
-    body?: unknown,
+    { body, signal }: RequestOptions = {},
   ): Promise<T> {
     // apiBaseUrl comes verbatim from core's handshake, so the Host header the
     // browser sends matches exactly what core's guard expects.
@@ -44,34 +63,40 @@ export function createApiClient(bridge: UiBridge): ApiClient {
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+      ...(signal === undefined ? {} : { signal }),
     });
     if (!response.ok) {
-      throw new Error(`${path}: HTTP ${String(response.status)}`);
+      // The path without its query: what you searched for stays out of messages.
+      throw new Error(`${path.split("?")[0] ?? path}: HTTP ${String(response.status)}`);
     }
     return schema.parse(await response.json());
   }
 
+  /** "?a=1&b=2", leaving out what is undefined. */
+  function query(values: Record<string, string | number | undefined>): string {
+    const entries = Object.entries(values).flatMap(([key, value]) =>
+      value === undefined ? [] : [[key, String(value)]],
+    );
+    return `?${new URLSearchParams(entries).toString()}`;
+  }
+
   return {
-    fetchEvents: (limit) => request(`/v1/events?limit=${String(limit)}`, EventsResponse),
+    fetchEvents: (limit) => request(`/v1/events${query({ limit })}`, EventsResponse),
     fetchStatus: () => request("/v1/status", StatusResponse),
-    fetchSummary: ({ from, to }) =>
-      request(`/v1/summary?from=${String(from)}&to=${String(to)}`, SummaryResponse),
-    fetchSessions: ({ from, to }, { limit, before, after }) => {
-      const query = new URLSearchParams({
-        from: String(from),
-        to: String(to),
-        limit: String(limit),
-        ...(before === undefined ? {} : { before }),
-        ...(after === undefined ? {} : { after }),
-      });
-      return request(`/v1/sessions?${query.toString()}`, SessionsResponse);
-    },
-    fetchRollups: (boundaries) => request("/v1/rollups", RollupsResponse, { boundaries }),
+    fetchSummary: ({ from, to }) => request(`/v1/summary${query({ from, to })}`, SummaryResponse),
+    fetchSessions: ({ from, to }, { limit, before, after }) =>
+      request(`/v1/sessions${query({ from, to, limit, before, after })}`, SessionsResponse),
+    fetchRollups: (boundaries) => request("/v1/rollups", RollupsResponse, { body: { boundaries } }),
+    search: ({ q, from, app, cursor }, signal) =>
+      request(`/v1/search${query({ q, from, app, cursor })}`, SearchResponse, { signal }),
+    fetchSnapshot: (id, q, signal) =>
+      request(`/v1/snapshots/${String(id)}${query({ q })}`, SnapshotResponse, { signal }),
+    fetchSessionSnapshot: (sessionId, signal) =>
+      request(`/v1/sessions/${String(sessionId)}/snapshot`, SessionSnapshotResponse, { signal }),
     fetchAppIcon: async (app) => {
-      const response = await fetch(
-        `${bridge.apiBaseUrl}/v1/app-icon?${new URLSearchParams({ app }).toString()}`,
-        { headers: { Authorization: `Bearer ${bridge.token}` } },
-      );
+      const response = await fetch(`${bridge.apiBaseUrl}/v1/app-icon${query({ app })}`, {
+        headers: { Authorization: `Bearer ${bridge.token}` },
+      });
       if (!response.ok) throw new Error(`/v1/app-icon: HTTP ${String(response.status)}`);
       return response.status === 204 ? null : response.blob();
     },

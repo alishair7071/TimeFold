@@ -15,7 +15,7 @@ const MIN = 60 * SEC;
 const HOUR = 60 * MIN;
 
 let nextId = 1;
-function session(app: string | null, start: number, end: number): Session {
+function session(app: string | null, start: number, end: number, followsPrevious = true): Session {
   nextId += 1;
   return {
     id: nextId,
@@ -26,6 +26,7 @@ function session(app: string | null, start: number, end: number): Session {
     durationMs: end - start,
     startedAt: start,
     endedAt: end,
+    followsPrevious,
   };
 }
 
@@ -68,7 +69,9 @@ describe("mergeBlocks", () => {
 
   it("never bridges a pause, however short", () => {
     // 10 s with no session at all: idle, lock, sleep, or capture not running.
-    expect(shape([session("a", 0, MIN), session("a", MIN + 10 * SEC, 2 * MIN)])).toHaveLength(2);
+    expect(
+      shape([session("a", 0, MIN), session("a", MIN + 10 * SEC, 2 * MIN, false)]),
+    ).toHaveLength(2);
   });
 
   it("never bridges a gap that is part other app, part pause", () => {
@@ -76,9 +79,15 @@ describe("mergeBlocks", () => {
       shape([
         session("a", 0, MIN),
         session("b", MIN, MIN + 5 * SEC),
-        session("a", MIN + 10 * SEC, 2 * MIN),
+        session("a", MIN + 10 * SEC, 2 * MIN, false),
       ]),
     ).toHaveLength(3);
+  });
+
+  it("bridges the gap a visit too short to be a session leaves", () => {
+    expect(shape([session("a", 0, MIN), session("a", MIN + 1_900, 2 * MIN)])).toEqual([
+      ["a", 0, 2 * MIN],
+    ]);
   });
 
   it("joins touching sessions of one app and counts them", () => {
@@ -155,7 +164,7 @@ describe("momentOfApp", () => {
 });
 
 describe("blockNear", () => {
-  const blocks = mergeBlocks([session("a", 10, 20), session("a", 100, 101)]);
+  const blocks = mergeBlocks([session("a", 10, 20), session("a", 100, 101, false)]);
 
   it("prefers the block under the click, then the closest within reach", () => {
     expect(blockNear(blocks, 15, 5)?.start).toBe(10);

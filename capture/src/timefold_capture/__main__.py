@@ -6,6 +6,7 @@ Thread layout:
                    window, and runs the Win32 message loop
   idle-monitor     polls for keyboard/mouse inactivity every 5 s
   event-worker     resolves windows and writes events to stdout
+  text-reader      talks to the text reader, a separate process (text_reader.py)
   parent-watchdog  blocks on stdin; EOF means the parent died
 
 The pump is deliberately not on the main thread. GetMessageW blocks inside C,
@@ -27,12 +28,15 @@ from timefold_capture.app_icon import icon_png
 from timefold_capture.capture_config import parse_config
 from timefold_capture.capture_logging import configure_logging
 from timefold_capture.event_pump import EventPump
-from timefold_capture.event_worker import EventWorker
+from timefold_capture.event_worker import EventWorker, TextCapture
 from timefold_capture.event_writer import EventWriter
 from timefold_capture.idle_monitor import IdleMonitor
 from timefold_capture.parent_watchdog import ParentWatchdog
 from timefold_capture.raw_signals import PresenceChanged, now_ms, signals
 from timefold_capture.system_events_window import session_is_locked
+from timefold_capture.text_reader import run_text_reader
+from timefold_capture.text_reader_client import TextReaderClient
+from timefold_capture.text_reading_switch import TextReadingSwitch
 
 log = logging.getLogger("timefold_capture")
 
@@ -54,6 +58,8 @@ def print_icon(exe_path: str) -> int:
 
 
 def main() -> int:
+    if sys.argv[1:] == ["--read-text"]:
+        return run_text_reader()
     if len(sys.argv) == 3 and sys.argv[1] == "--print-icon":
         return print_icon(sys.argv[2])
 
@@ -97,7 +103,15 @@ def main() -> int:
         log.exception("could not install hooks")
         return 1
 
-    worker = EventWorker(signals(), EventWriter(sys.stdout.buffer), stop, stop.set)
+    reader = TextReaderClient(stop)
+    reader.start()
+    worker = EventWorker(
+        signals(),
+        EventWriter(sys.stdout.buffer),
+        stop,
+        stop.set,
+        TextCapture(reader, TextReadingSwitch(config.config_dir)),
+    )
     worker.start()
     idle = IdleMonitor(stop, started_at)
     idle.start()
@@ -117,6 +131,7 @@ def main() -> int:
         pump.join(_JOIN_TIMEOUT_S)
         worker.join(_JOIN_TIMEOUT_S)
         idle.join(_JOIN_TIMEOUT_S)
+        reader.join(_JOIN_TIMEOUT_S)
 
     log.info("capture stopped", extra={"crashed": crashed.is_set()})
     return 1 if crashed.is_set() else 0

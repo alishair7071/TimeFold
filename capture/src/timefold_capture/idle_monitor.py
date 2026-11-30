@@ -5,7 +5,7 @@ for "the user went idle", so polling is the standard approach, and once every
 5 s costs nothing.
 
 Timestamps are backdated to the moment of the last input. Idle is detected
-60-65 s after you stop, but the idle time began when you stopped, so that is
+180-185 s after you stop, but the idle time began when you stopped, so that is
 what idle_start records. Same for idle_end: the input that ended the idle
 stretch happened up to 5 s before this thread noticed.
 """
@@ -20,7 +20,9 @@ from timefold_capture.raw_signals import PresenceChanged, now_ms, signals
 log = logging.getLogger(__name__)
 
 POLL_SECONDS = 5.0
-IDLE_THRESHOLD_MS = 60_000
+# Three minutes: reading an article or watching a video is not being away. A real
+# absence is still removed in full, because idle_start is dated at the last input.
+IDLE_THRESHOLD_MS = 180_000
 
 _TICK_MODULUS = 2**32
 
@@ -49,15 +51,32 @@ def idle_milliseconds() -> int:
     return ticks_between(int(info.dwTime), int(w.GetTickCount()))
 
 
-class IdleMonitor(threading.Thread):
-    def __init__(self, stop: threading.Event, started_at: int) -> None:
-        super().__init__(name="idle-monitor", daemon=True)
-        self._stop_requested = stop
+class IdleTracker:
+    """When idleness begins and ends. Pure: told the time and the input's age."""
+
+    def __init__(self, started_at: int) -> None:
         # Never backdate before this process started: core wrote capture_started
         # just before spawning us, and capture_started closes every pause. An
         # idle_start dated earlier would be cancelled by it.
         self._started_at = started_at
         self._idle = False
+
+    def check(self, now: int, idle_ms: int) -> PresenceChanged | None:
+        last_input = max(now - idle_ms, self._started_at)
+        if not self._idle and idle_ms >= IDLE_THRESHOLD_MS:
+            self._idle = True
+            return PresenceChanged(kind="idle_start", ts=last_input)
+        if self._idle and idle_ms < IDLE_THRESHOLD_MS:
+            self._idle = False
+            return PresenceChanged(kind="idle_end", ts=last_input)
+        return None
+
+
+class IdleMonitor(threading.Thread):
+    def __init__(self, stop: threading.Event, started_at: int) -> None:
+        super().__init__(name="idle-monitor", daemon=True)
+        self._stop_requested = stop
+        self._tracker = IdleTracker(started_at)
         self._queue = signals()
 
     def run(self) -> None:
@@ -70,14 +89,7 @@ class IdleMonitor(threading.Thread):
 
     def _check(self) -> None:
         idle_ms = idle_milliseconds()
-        last_input = max(now_ms() - idle_ms, self._started_at)
-        signal: PresenceChanged | None = None
-        if not self._idle and idle_ms >= IDLE_THRESHOLD_MS:
-            self._idle = True
-            signal = PresenceChanged(kind="idle_start", ts=last_input)
-        elif self._idle and idle_ms < IDLE_THRESHOLD_MS:
-            self._idle = False
-            signal = PresenceChanged(kind="idle_end", ts=last_input)
+        signal = self._tracker.check(now_ms(), idle_ms)
         if signal is not None:
             log.info("idle state changed", extra={"kind": signal.kind, "idle_ms": idle_ms})
             self._queue.put(signal)

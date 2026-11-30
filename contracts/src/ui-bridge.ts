@@ -21,8 +21,8 @@ export const UiBridgeData = z.strictObject({
 });
 export type UiBridgeData = z.infer<typeof UiBridgeData>;
 
-/** Calls back whenever the shell wants the Timeline shown at "now". */
-export type OnOpenTimeline = (listener: () => void) => () => void;
+/** Calls back whenever the shell wants Search shown, ready to type. */
+export type OnOpenSearch = (listener: () => void) => () => void;
 
 /**
  * What the UI finds on `window`. Placed there by the Electron preload script,
@@ -31,8 +31,11 @@ export type OnOpenTimeline = (listener: () => void) => () => void;
  */
 export const UiBridge = UiBridgeData.extend({
   /** Only the preload script can provide this; returns an unsubscribe function. */
-  onOpenTimeline: z
-    .custom<OnOpenTimeline>((value) => typeof value === "function", "expected a function")
+  onOpenSearch: z
+    .custom<OnOpenSearch>((value) => typeof value === "function", "expected a function")
+    .optional(),
+  hideWindow: z
+    .custom<() => void>((value) => typeof value === "function", "expected a function")
     .optional(),
 });
 export type UiBridge = z.infer<typeof UiBridge>;

@@ -17,9 +17,13 @@
 | ------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `events`            | Every event, one row each. Columns a type doesn't use are NULL. No CHECK on `type`: the contract decides validity |
 | `runs`              | One row per core run, for crash recovery ([ADR 7](../docs/adr/0007-durations-computed-on-read.md))                |
+| `text_snapshots`    | Text that was on screen, each linked to the focus event it belongs to                                             |
+| `search_index`      | Full-text index over texts and titles, kept up to date by triggers ([ADR 10](../docs/adr/0010-search-index.md))   |
 | `schema_migrations` | Applied migrations and their checksums                                                                            |
 
 ## Durations
+
+A session lasts at least 2 seconds (`MIN_SESSION_MS`). Nothing shorter is dropped from the event log, so changing the constant changes all history.
 
 Sessions, per-app totals and rollups are all computed on read from one SQL definition of a session, with window functions. The rules are the comment at the top of [session-queries.ts](src/session-queries.ts). Read that first if a number looks wrong. Query plans: [docs/query-plans.md](../docs/query-plans.md).
 

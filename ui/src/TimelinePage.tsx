@@ -22,13 +22,24 @@ const VIEWS = [
 ] as const;
 
 /** Pick any moment of any day and see what you were doing. */
-export function TimelinePage({ api, bridge }: { api: ApiClient; bridge: UiBridge }) {
+export function TimelinePage({
+  api,
+  bridge,
+  openAt,
+}: {
+  api: ApiClient;
+  bridge: UiBridge;
+  /** The moment to open at; null opens on today at now. */
+  openAt: number | null;
+}) {
   const now = useNow(NOW_TICK_MS);
   const today = localMidnight(now);
   // Null means "today": left alone, the page moves on by itself at midnight.
-  const [pickedDay, setPickedDay] = useState<number | null>(null);
+  const [pickedDay, setPickedDay] = useState<number | null>(
+    openAt === null ? null : localMidnight(openAt),
+  );
   // Null means "now" on today, and the first session on any other day.
-  const [pickedTs, setPickedTs] = useState<number | null>(null);
+  const [pickedTs, setPickedTs] = useState<number | null>(openAt);
   const [notice, setNotice] = useState("");
 
   const day = pickedDay ?? today;
@@ -218,7 +229,7 @@ export function TimelinePage({ api, bridge }: { api: ApiClient; bridge: UiBridge
                 />
               )}
             </Card>
-            <SessionDetail session={selected} ts={ts} asOf={data?.requestedAt ?? now} />
+            <SessionDetail api={api} session={selected} ts={ts} asOf={data?.requestedAt ?? now} />
           </div>
         </div>
       )}

@@ -8,15 +8,20 @@ import { registerAppIconRoute } from "./app-icon-route.js";
 import type { ChangeStreams } from "./change-streams.js";
 import { registerEventsRoute } from "./events-route.js";
 import { installRequestGuard, type RequestGuardOptions } from "./request-guard.js";
+import type { TextReadingSwitch } from "../text-reading.js";
 import { registerRollupsRoute } from "./rollups-route.js";
+import { registerSearchRoute } from "./search-route.js";
 import { registerSessionsRoute } from "./sessions-route.js";
+import { registerSnapshotRoutes } from "./snapshot-route.js";
 import { registerStatusRoute } from "./status-route.js";
 import { registerSummaryRoute } from "./summary-route.js";
+import { registerTextReadingRoute } from "./text-reading-route.js";
 
 export interface ServerOptions extends RequestGuardOptions {
   store: EventStore;
   rollups: RollupService;
   icons: AppIcons;
+  textReading: TextReadingSwitch;
   streams: ChangeStreams;
   status: () => StatusResponse;
   logger: Logger;
@@ -39,6 +44,9 @@ export function createServer(options: ServerOptions): FastifyInstance {
   registerSessionsRoute(app, options.store);
   registerRollupsRoute(app, options.rollups);
   registerAppIconRoute(app, options.icons);
+  registerSearchRoute(app, options.store);
+  registerSnapshotRoutes(app, options.store);
+  registerTextReadingRoute(app, options.textReading);
   options.streams.register(app);
   return app;
 }

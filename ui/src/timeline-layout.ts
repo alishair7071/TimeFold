@@ -29,20 +29,19 @@ export interface Lane {
  * Merges same-app blocks separated by under 30 s of other apps, so a glance at
  * another window doesn't chop a block in two. A gap containing a pause (idle,
  * lock, sleep, capture stopped) is never bridged: that time was not active.
+ * Core says which sessions follow each other without one; times alone can't,
+ * because visits too short to be sessions leave gaps that are not pauses.
  *
  * `sessions` must be oldest first. The result is ordered by start.
  */
 export function mergeBlocks(sessions: readonly Session[]): Block[] {
   const blocks: Block[] = [];
   const latest = new Map<string | null, { block: Block; stretch: number }>();
-  // Sessions touching end to end belong to one stretch; any pause starts a new
-  // one. Same stretch means the gap is filled entirely by other apps.
+  // Any pause starts a new stretch, so within one a gap holds only other apps.
   let stretch = 0;
-  let previousEnd: number | null = null;
 
-  for (const { app, start, end } of sessions) {
-    if (previousEnd !== start) stretch += 1;
-    previousEnd = end;
+  for (const { app, start, end, followsPrevious } of sessions) {
+    if (!followsPrevious) stretch += 1;
 
     const last = latest.get(app);
     if (last?.stretch === stretch && start - last.block.end < MERGE_GAP_MS) {

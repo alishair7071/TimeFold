@@ -7,6 +7,7 @@ import { StatCard } from "./components/StatCard";
 import type { ApiClient } from "./create-api-client";
 import { formatDuration, formatDurationDelta } from "./format-duration";
 import { addDays, formatClock, formatDate, greeting, sameTimeYesterday, today } from "./local-time";
+import { HomeSearchBox } from "./HomeSearchBox";
 import { HourChart } from "./HourChart";
 import { hourBars, hoursSoFar, type HourBar } from "./hour-bars";
 import { SessionRow } from "./SessionRow";
@@ -27,10 +28,18 @@ interface HomeData {
 
 /**
  * Today at a glance, from real durations only. The design's other cards
- * (Moments saved, Recent moments, search) need later phases
+ * (Moments saved, Recent moments) need later phases
  * and are left out rather than shown with placeholder numbers.
  */
-export function HomePage({ api, hotkey }: { api: ApiClient; hotkey: HotkeyStatus | undefined }) {
+export function HomePage({
+  api,
+  hotkey,
+  onSearch,
+}: {
+  api: ApiClient;
+  hotkey: HotkeyStatus | undefined;
+  onSearch: (query: string) => void;
+}) {
   const state = usePolling(
     useMemo(
       () => async (): Promise<HomeData> => {
@@ -76,7 +85,7 @@ export function HomePage({ api, hotkey }: { api: ApiClient; hotkey: HotkeyStatus
             </p>
           )}
         </div>
-        {hotkey?.registered === true && <HotkeyHint label={hotkey.label} />}
+        <HomeSearchBox hotkey={hotkey} onSearch={onSearch} />
       </header>
 
       {state.status === "error" && (
@@ -166,22 +175,5 @@ function HomeContent({ data }: { data: HomeData }) {
         )}
       </Card>
     </div>
-  );
-}
-
-/** The global shortcut, as key caps. Shown only when it actually works. */
-function HotkeyHint({ label }: { label: string }) {
-  return (
-    <p className="flex items-center gap-2 pt-2 text-meta text-ink-muted">
-      Open the Timeline from anywhere
-      {label.split(" ").map((key) => (
-        <kbd
-          key={key}
-          className="rounded-[6px] border border-border bg-surface px-2 py-0.5 font-sans font-semibold text-ink-secondary shadow-card"
-        >
-          {key}
-        </kbd>
-      ))}
-    </p>
   );
 }

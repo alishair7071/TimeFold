@@ -1,4 +1,6 @@
 # Runtime dependencies, fully pinned including transitives.
+# comtypes: COM for UI Automation, which reads text from windows.
+comtypes==1.5.0
 # pydantic is used through the generated timefold_contracts models.
 pydantic==2.14.4
 pydantic-core==2.50.5

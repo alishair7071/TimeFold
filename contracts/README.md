@@ -4,7 +4,7 @@
 
 ## Event model
 
-- `CaptureEvent` ([capture-event.ts](src/capture-event.ts)): what capture may print. `focus`, `title_change`, and the presence pairs `idle_start/end`, `session_lock/unlock`, `system_suspend/resume`.
+- `CaptureEvent` ([capture-event.ts](src/capture-event.ts)): what capture may print. `focus`, `title_change`, and the presence pairs `idle_start/end`, `session_lock/unlock`, `system_suspend/resume`, and `text_snapshot`.
 - Core's own events ([core-events.ts](src/core-events.ts)): `capture_started`, `capture_stopped`. Core writes them; capture can't send them.
 - `StoredEvent` ([stored-event.ts](src/stored-event.ts)): all of the above as they come back from the database, without `v` and with `id`. Phase 1 focus rows read back with `exe_path: null`.
 - `Session`, `SummaryResponse`, `SessionsResponse`: durations, which are derived, never stored. See [ADR 7](../docs/adr/0007-durations-computed-on-read.md).

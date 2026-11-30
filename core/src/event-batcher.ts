@@ -1,5 +1,5 @@
 import type { NewEvent, StreamChanged } from "@timefold/contracts";
-import type { EventStore } from "@timefold/storage";
+import type { EventStore, InsertResult } from "@timefold/storage";
 import type { Logger } from "pino";
 
 export interface EventBatcherOptions {
@@ -77,13 +77,13 @@ export class EventBatcher {
   /** False if the batch was lost. Kept apart so onStored is never inside a try. */
   #write(batch: readonly NewEvent[]): boolean {
     try {
-      this.#store.insertBatch(batch);
+      this.#report(this.#store.insertBatch(batch));
       return true;
     } catch (error) {
       this.#log.warn({ err: error, size: batch.length }, "batch write failed; retrying once");
     }
     try {
-      this.#store.insertBatch(batch);
+      this.#report(this.#store.insertBatch(batch));
       this.#log.info({ size: batch.length }, "batch write succeeded on retry");
       return true;
     } catch (error) {
@@ -93,6 +93,14 @@ export class EventBatcher {
       );
       return false;
     }
+  }
+
+  #report({ snapshotsWithoutFocus }: InsertResult): void {
+    if (snapshotsWithoutFocus === 0) return;
+    this.#log.error(
+      { count: snapshotsWithoutFocus },
+      "texts not stored: no focus event precedes them",
+    );
   }
 
   /** Final flush on shutdown. */

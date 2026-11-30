@@ -5,16 +5,31 @@ import {
   type NewEvent,
   type Session,
   type SummaryResponse,
+  type TextSnapshotEvent,
 } from "@timefold/contracts";
 import type {
   EventStore,
+  InsertResult,
   IntervalTotals,
   ListEventsOptions,
   ListSessionsOptions,
   RunStart,
+  SearchHit,
+  SearchOptions,
+  SearchPage,
+  TextSnapshot,
   TimeRange,
 } from "./event-store.js";
 import { applyMigrations, loadMigrations, type MigrationReport } from "./migration-runner.js";
+import {
+  EARLIER_SNAPSHOT_SQL,
+  MARKED_ROW_SQL,
+  MAX_TEXT_CANDIDATES,
+  MAX_TITLE_CANDIDATES,
+  SESSION_SNAPSHOT_SQL,
+  TEXT_MATCHES_SQL,
+  TITLE_MATCHES_SQL,
+} from "./search-queries.js";
 import {
   ROLLUP_SQL,
   SESSIONS_AFTER_SQL,
@@ -56,7 +71,43 @@ interface SessionRow {
   end: number;
   started_at: number;
   ended_at: number | null;
+  follows: 0 | 1;
 }
+
+type RangeParams = Required<TimeRange>;
+
+interface MatchParams extends TimeRange {
+  match: string;
+  anyApp: 0 | 1;
+  app: string | null;
+  limit: number;
+}
+
+interface MatchRow {
+  id: number;
+  /** Null for a title recorded before any focus event. */
+  focusEventId: number | null;
+  ts: number;
+  app: string | null;
+  /** bm25: more negative is better. */
+  rank: number;
+}
+
+interface SnapshotRow {
+  id: number;
+  ts: number;
+  focus_event_id: number;
+  app: string | null;
+  title: string;
+  text: string;
+  truncated: 0 | 1;
+}
+
+/** How fast a match loses value with age, and how much age counts next to relevance. */
+const RECENCY_HALF_LIFE_MS = 14 * 24 * 60 * 60 * 1000;
+const RECENCY_WEIGHT = 0.3;
+/** A title names a page; text shows what was on it. Text wins when both match well. */
+const TITLE_WEIGHT = 0.8;
 
 /** SUMMARY_SQL returns three kinds of row; each fills the columns it needs. */
 type SummaryRow =
@@ -71,13 +122,17 @@ interface RollupRow {
   n: number;
 }
 
-interface ListSessionsParams extends TimeRange {
+interface ListSessionsParams extends RangeParams {
   limit: number;
   anyApp: 0 | 1;
   app: string | null;
   cursorTs: number;
   cursorId: number;
 }
+
+type TextSnapshotParams = Omit<TextSnapshotEvent, "v" | "type" | "exe_path" | "truncated"> & {
+  truncated: 0 | 1;
+};
 
 interface OpenRunRow {
   run_id: number;
@@ -88,13 +143,26 @@ export class SqliteEventStore implements EventStore {
   readonly migrationReport: MigrationReport;
   readonly #db: Database.Database;
   readonly #insert: Database.Statement<EventColumns>;
-  readonly #insertBatch: (events: readonly NewEvent[]) => void;
+  readonly #insertBatch: (events: readonly NewEvent[]) => InsertResult;
   readonly #listNewest: Database.Statement<[number], EventRow>;
   readonly #listBefore: Database.Statement<[number, number, number], EventRow>;
-  readonly #summary: Database.Statement<[TimeRange], SummaryRow>;
+  readonly #summary: Database.Statement<[RangeParams], SummaryRow>;
   readonly #sessionsBefore: Database.Statement<[ListSessionsParams], SessionRow>;
   readonly #sessionsAfter: Database.Statement<[ListSessionsParams], SessionRow>;
-  readonly #rollup: Database.Statement<[TimeRange & { boundaries: string }], RollupRow>;
+  readonly #rollup: Database.Statement<[RangeParams & { boundaries: string }], RollupRow>;
+  readonly #focusTime: Database.Statement<[number], { ts: number }>;
+  readonly #textMatches: Database.Statement<[MatchParams], MatchRow>;
+  readonly #titleMatches: Database.Statement<[MatchParams], MatchRow>;
+  readonly #markedRow: Database.Statement<
+    [{ match: string; id: number }],
+    { title: string; body: string | null }
+  >;
+  readonly #snapshot: Database.Statement<[number], SnapshotRow>;
+  readonly #sessionSnapshot: Database.Statement<[{ focusEventId: number }], SnapshotRow>;
+  readonly #earlierSnapshot: Database.Statement<
+    [{ app: string | null; title: string; since: number; before: number }],
+    SnapshotRow
+  >;
   readonly #latestExePath: Database.Statement<[string], { exe_path: string }>;
   readonly #startRun: (now: number) => RunStart;
   readonly #markAlive: Database.Statement<[{ runId: number; now: number }]>;
@@ -123,8 +191,27 @@ export class SqliteEventStore implements EventStore {
     // db.transaction wraps the function in BEGIN/COMMIT, and ROLLBACK if it
     // throws. One transaction per batch is also what makes batching cheap: one
     // WAL commit instead of one per event.
-    this.#insertBatch = this.#db.transaction((events: readonly NewEvent[]) => {
-      for (const event of events) this.#insert.run(...toColumns(event));
+    // Inserts nothing when no focus event precedes the text (changes = 0).
+    const insertSnapshot = this.#db.prepare<[TextSnapshotParams]>(`
+      INSERT INTO text_snapshots
+        (ts, focus_event_id, pid, app, text_hash, char_count, truncated, title, text)
+      SELECT @ts, id, @pid, @app, @text_hash, @char_count, @truncated, @title, @text
+      FROM events WHERE type = 'focus' AND ts <= @ts ORDER BY ts DESC, id DESC LIMIT 1`);
+    this.#insertBatch = this.#db.transaction((events: readonly NewEvent[]): InsertResult => {
+      const snapshots: TextSnapshotEvent[] = [];
+      for (const event of events) {
+        if (event.type === "text_snapshot") snapshots.push(event);
+        else this.#insert.run(...toColumns(event));
+      }
+      let snapshotsWithoutFocus = 0;
+      for (const { ts, pid, app, text_hash, char_count, truncated, title, text } of snapshots) {
+        const { changes } = insertSnapshot.run({
+          ...{ ts, pid, app, text_hash, char_count, title, text },
+          truncated: truncated ? 1 : 0,
+        });
+        if (changes === 0) snapshotsWithoutFocus += 1;
+      }
+      return { snapshotsWithoutFocus };
     });
 
     const columns = "id, type, ts, pid, app, exe_path, title";
@@ -141,6 +228,13 @@ export class SqliteEventStore implements EventStore {
     this.#sessionsBefore = this.#db.prepare(SESSIONS_BEFORE_SQL);
     this.#sessionsAfter = this.#db.prepare(SESSIONS_AFTER_SQL);
     this.#rollup = this.#db.prepare(ROLLUP_SQL);
+    this.#focusTime = this.#db.prepare("SELECT ts FROM events WHERE id = ? AND type = 'focus'");
+    this.#textMatches = this.#db.prepare(TEXT_MATCHES_SQL);
+    this.#titleMatches = this.#db.prepare(TITLE_MATCHES_SQL);
+    this.#markedRow = this.#db.prepare(MARKED_ROW_SQL);
+    this.#snapshot = this.#db.prepare("SELECT * FROM text_snapshots WHERE id = ?");
+    this.#sessionSnapshot = this.#db.prepare(SESSION_SNAPSHOT_SQL);
+    this.#earlierSnapshot = this.#db.prepare(EARLIER_SNAPSHOT_SQL);
     this.#latestExePath = this.#db.prepare(
       "SELECT exe_path FROM events WHERE app = ? AND exe_path IS NOT NULL ORDER BY ts DESC LIMIT 1",
     );
@@ -181,8 +275,8 @@ export class SqliteEventStore implements EventStore {
     );
   }
 
-  insertBatch(events: readonly NewEvent[]): void {
-    if (events.length > 0) this.#insertBatch(events);
+  insertBatch(events: readonly NewEvent[]): InsertResult {
+    return this.#insertBatch(events);
   }
 
   listEvents({ limit, before }: ListEventsOptions): StoredEvent[] {
@@ -193,7 +287,7 @@ export class SqliteEventStore implements EventStore {
     return rows.map(toStoredEvent);
   }
 
-  summarize({ from, to }: TimeRange): SummaryResponse {
+  summarize({ from, to, asOf = to }: TimeRange): SummaryResponse {
     const summary: SummaryResponse = {
       from,
       to,
@@ -203,7 +297,7 @@ export class SqliteEventStore implements EventStore {
       apps: [],
       longestSession: null,
     };
-    for (const row of this.#summary.all({ from, to })) {
+    for (const row of this.#summary.all({ from, to, asOf })) {
       switch (row.kind) {
         case "total":
           // SUM over no sessions is NULL.
@@ -223,10 +317,11 @@ export class SqliteEventStore implements EventStore {
   }
 
   listSessions(options: ListSessionsOptions): Session[] {
-    const { from, to, limit, app, before, after } = options;
+    const { from, to, asOf = to, limit, app, before, after } = options;
     const filter = {
       from,
       to,
+      asOf,
       limit,
       anyApp: app === undefined ? 1 : 0,
       app: app ?? null,
@@ -243,7 +338,7 @@ export class SqliteEventStore implements EventStore {
     return rows.map(toSession);
   }
 
-  rollup(boundaries: readonly number[]): IntervalTotals[] {
+  rollup(boundaries: readonly number[], asOf = boundaries.at(-1) ?? 0): IntervalTotals[] {
     const from = boundaries[0];
     const to = boundaries.at(-1);
     if (from === undefined || to === undefined || boundaries.length < 2) return [];
@@ -254,7 +349,12 @@ export class SqliteEventStore implements EventStore {
       sessionCount: 0,
       apps: [],
     }));
-    for (const row of this.#rollup.all({ from, to, boundaries: JSON.stringify(boundaries) })) {
+    for (const row of this.#rollup.all({
+      from,
+      to,
+      asOf,
+      boundaries: JSON.stringify(boundaries),
+    })) {
       const interval = intervals[row.i];
       if (interval === undefined)
         throw new Error(`rollup row for unknown interval ${String(row.i)}`);
@@ -262,6 +362,76 @@ export class SqliteEventStore implements EventStore {
       interval.sessionCount += row.n;
     }
     return intervals;
+  }
+
+  sessionOf(focusEventId: number, asOf: number): Session | null {
+    const focus = this.#focusTime.get(focusEventId);
+    if (focus === undefined) return null;
+    // One millisecond is enough to overlap the session; its real times come along.
+    const range = { from: focus.ts, to: focus.ts + 1, asOf, limit: 10 };
+    const session = this.listSessions(range).find(({ id }) => id === focusEventId);
+    return session ?? null;
+  }
+
+  search({ match, from, to, asOf = to, app, limit, offset }: SearchOptions): SearchPage {
+    const params = {
+      match,
+      from,
+      to,
+      anyApp: app === undefined ? 1 : 0,
+      app: app ?? null,
+    } as const;
+    const texts = this.#textMatches.all({ ...params, limit: MAX_TEXT_CANDIDATES });
+    const titles = this.#titleMatches.all({ ...params, limit: MAX_TITLE_CANDIDATES });
+    const groups = rankBySession(texts, titles, asOf);
+
+    const hits: SearchHit[] = [];
+    let index = offset;
+    for (; index < groups.length && hits.length < limit; index += 1) {
+      const group = groups[index];
+      if (group === undefined) break;
+      const session = this.sessionOf(group.focusEventId, asOf);
+      // Not a session, and no text was read: just passing through a window.
+      // With text it stays findable, as a moment without a session.
+      if (session === null && group.text === null) continue;
+      const best = group.text ?? group.title;
+      const marked = best === null ? undefined : this.#markedRow.get({ match, id: best.id });
+      if (best === null || marked === undefined) continue;
+      hits.push({
+        focusEventId: group.focusEventId,
+        app: best.app,
+        markedTitle: marked.title,
+        markedText: group.text === null ? null : (marked.body ?? ""),
+        ts: best.ts,
+        matchCount: group.matchCount,
+        snapshotId: group.text?.id ?? null,
+        session,
+      });
+    }
+    return {
+      hits,
+      nextOffset: index < groups.length ? index : null,
+      capped: texts.length === MAX_TEXT_CANDIDATES || titles.length === MAX_TITLE_CANDIDATES,
+    };
+  }
+
+  snapshot(id: number): TextSnapshot | null {
+    return toSnapshot(this.#snapshot.get(id));
+  }
+
+  markedSnapshot(id: number, match: string): string | null {
+    return this.#markedRow.get({ match, id })?.body ?? null;
+  }
+
+  sessionSnapshot(focusEventId: number): TextSnapshot | null {
+    return toSnapshot(this.#sessionSnapshot.get({ focusEventId }));
+  }
+
+  earlierSnapshot(
+    { app, title }: { app: string | null; title: string },
+    { from, to }: TimeRange,
+  ): TextSnapshot | null {
+    return toSnapshot(this.#earlierSnapshot.get({ app, title, since: from, before: to }));
   }
 
   latestExePath(app: string): string | null {
@@ -292,7 +462,7 @@ export class SqliteEventStore implements EventStore {
  * Which columns each event type fills. The switch is exhaustive: a new event
  * type won't compile until it's mapped here.
  */
-function toColumns(event: NewEvent): EventColumns {
+function toColumns(event: Exclude<NewEvent, TextSnapshotEvent>): EventColumns {
   switch (event.type) {
     case "focus":
     case "title_change":
@@ -342,5 +512,55 @@ function toSession(row: SessionRow): Session {
     durationMs: end - start,
     startedAt: row.started_at,
     endedAt: row.ended_at,
+    followsPrevious: row.follows === 1,
   };
+}
+
+function toSnapshot(row: SnapshotRow | undefined): TextSnapshot | null {
+  if (row === undefined) return null;
+  const { id, focus_event_id, ts, app, title, text, truncated } = row;
+  return { id, focusEventId: focus_event_id, ts, app, title, text, truncated: truncated === 1 };
+}
+
+interface MatchGroup {
+  focusEventId: number;
+  /** The session's best matching text, and best matching title. */
+  text: MatchRow | null;
+  title: MatchRow | null;
+  matchCount: number;
+  score: number;
+}
+
+/** One group per focus event, best first: relevance blended with recency. */
+function rankBySession(
+  texts: readonly MatchRow[],
+  titles: readonly MatchRow[],
+  now: number,
+): MatchGroup[] {
+  // bm25 has no fixed scale, so it is compared with the best match of its kind.
+  const bestText = Math.min(...texts.map(({ rank }) => rank), -Number.MIN_VALUE);
+  const bestTitle = Math.min(...titles.map(({ rank }) => rank), -Number.MIN_VALUE);
+  const groups = new Map<number, MatchGroup>();
+
+  const add = (row: MatchRow, kind: "text" | "title", best: number, weight: number): void => {
+    if (row.focusEventId === null) return;
+    const recency = 0.5 ** (Math.max(0, now - row.ts) / RECENCY_HALF_LIFE_MS);
+    const score = (1 - RECENCY_WEIGHT) * weight * (row.rank / best) + RECENCY_WEIGHT * recency;
+    const group = groups.get(row.focusEventId) ?? {
+      focusEventId: row.focusEventId,
+      text: null,
+      title: null,
+      matchCount: 0,
+      score: 0,
+    };
+    group.matchCount += 1;
+    group.score = Math.max(group.score, score);
+    // bm25: more negative is better.
+    if (row.rank < (group[kind]?.rank ?? 0) || group[kind] === null) group[kind] = row;
+    groups.set(row.focusEventId, group);
+  };
+  for (const row of texts) add(row, "text", bestText, 1);
+  for (const row of titles) add(row, "title", bestTitle, TITLE_WEIGHT);
+
+  return [...groups.values()].sort((a, b) => b.score - a.score || b.focusEventId - a.focusEventId);
 }

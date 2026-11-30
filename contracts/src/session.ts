@@ -22,6 +22,12 @@ export const Session = z.strictObject({
   startedAt: EpochMs,
   /** Null while the session is still going on. */
   endedAt: EpochMs.nullable(),
+  /**
+   * No pause (idle, lock, sleep, capture stopped) between this session and the
+   * one before it: at most visits too short to count. False for the first
+   * session of a range, whose predecessor may lie outside it.
+   */
+  followsPrevious: z.boolean(),
 });
 
 export type Session = z.infer<typeof Session>;

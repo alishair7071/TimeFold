@@ -1,5 +1,5 @@
 import { ROLLUP_TOP_APPS, type RollupsResponse } from "@timefold/contracts";
-import type { EventStore, IntervalTotals } from "@timefold/storage";
+import { MIN_SESSION_MS, type EventStore, type IntervalTotals } from "@timefold/storage";
 
 /** A 60-day picker plus a few months of hour charts. Each entry is about 1 KB. */
 const MAX_CACHED_INTERVALS = 4_000;
@@ -8,8 +8,9 @@ const MAX_CACHED_INTERVALS = 4_000;
  * Rollups, with a cache for intervals that are over.
  *
  * CACHE RULES
- * - An interval is cached once its end is in the past. No timezone needed:
- *   core doesn't have to know where "today" starts.
+ * - An interval is cached once its end is in the past, by at least the shortest
+ *   session: one that began just before the end may still become long enough
+ *   to count. No timezone needed: core doesn't know where "today" starts.
  * - "Over" doesn't mean nothing can change: some events are stored late and
  *   dated earlier. idle_start is dated at your last input, and after a sleep
  *   that can be yesterday. So every stored batch calls invalidateFrom() with its
@@ -91,11 +92,11 @@ export class RollupService {
     // An open session runs to the last boundary, so none may be in the future:
     // it would count time that hasn't happened yet.
     const capped = boundaries.map((boundary) => Math.min(boundary, now));
-    return this.#store.rollup(capped).map((interval, i) => {
+    return this.#store.rollup(capped, now).map((interval, i) => {
       const from = boundaries[i] ?? interval.from;
       const to = boundaries[i + 1] ?? interval.to;
       const totals = { ...interval, from, to };
-      if (to <= now) this.#remember(totals);
+      if (to <= now - MIN_SESSION_MS) this.#remember(totals);
       return totals;
     });
   }

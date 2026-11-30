@@ -22,8 +22,8 @@ describe("RollupService cache", () => {
   it("queries past intervals once, and only the missing ones after that", () => {
     const store = recordingStore();
     const service = new RollupService(store);
-    service.rollup([100, 200, 300], 1_000);
-    service.rollup([0, 100, 200, 300, 400], 1_000);
+    service.rollup([100, 200, 300], 100_000);
+    service.rollup([0, 100, 200, 300, 400], 100_000);
     expect(store.queries).toEqual([
       [100, 200, 300],
       [0, 100],
@@ -34,24 +34,30 @@ describe("RollupService cache", () => {
   it("never caches an interval that isn't over, and never counts the future", () => {
     const store = recordingStore();
     const service = new RollupService(store);
-    const first = service.rollup([0, 100, 200, 300], 150);
-    expect(first.intervals.map((i) => [i.from, i.to, i.activeMs])).toEqual([
-      [0, 100, 100],
-      [100, 200, 50],
-      [200, 300, 0],
-    ]);
-    const later = service.rollup([0, 100, 200, 300], 180);
-    expect(later.intervals.map((i) => i.activeMs)).toEqual([100, 80, 0]);
-    expect(store.queries[1]).toEqual([100, 180, 180]);
+    const hours = [0, 100_000, 200_000, 300_000];
+    const first = service.rollup(hours, 150_000);
+    expect(first.intervals.map((i) => i.activeMs)).toEqual([100_000, 50_000, 0]);
+    const later = service.rollup(hours, 180_000);
+    expect(later.intervals.map((i) => i.activeMs)).toEqual([100_000, 80_000, 0]);
+    expect(store.queries[1]).toEqual([100_000, 180_000, 180_000]);
+  });
+
+  it("waits two seconds: a session begun just before the end may still come to count", () => {
+    const store = recordingStore();
+    const service = new RollupService(store);
+    service.rollup([0, 100_000], 101_999);
+    service.rollup([0, 100_000], 102_000);
+    service.rollup([0, 100_000], 103_000);
+    expect(store.queries).toHaveLength(2);
   });
 
   it("forgets intervals ending after a late event, and keeps earlier ones", () => {
     const store = recordingStore();
     const service = new RollupService(store);
-    service.rollup([0, 100, 200, 300], 1_000);
+    service.rollup([0, 100, 200, 300], 100_000);
     // A backdated idle_start at 150: the first interval can't be affected.
     service.invalidateFrom(150);
-    service.rollup([0, 100, 200, 300], 1_000);
+    service.rollup([0, 100, 200, 300], 100_000);
     expect(store.queries[1]).toEqual([100, 200, 300]);
   });
 });
@@ -65,7 +71,7 @@ describe("RollupService top apps", () => {
     const service = new RollupService({
       rollup: ([from = 0, to = 0]) => [{ from, to, sessionCount: 7, apps }],
     });
-    const { topApps, intervals } = service.rollup([0, 1_000], 5_000);
+    const { topApps, intervals } = service.rollup([0, 1_000], 100_000);
     expect(topApps).toEqual([0, 1, 2, 3, 4, 5].map((i) => `app${String(i)}.exe`));
     expect(intervals[0]).toMatchObject({ activeMs: 280, otherMs: 10, sessionCount: 7 });
     expect(intervals[0]?.apps).toHaveLength(6);

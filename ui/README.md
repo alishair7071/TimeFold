@@ -1,13 +1,14 @@
 # ui
 
-**Owns:** what you see. In phase 3:
+**Owns:** what you see. In phase 4:
 
 - **Home**: active time (vs the same time yesterday), apps used and window switches, longest focus, activity by hour, recent sessions, top apps. Refreshes every 10 s.
 - **Timeline**: one whole local day (00:00 to 24:00), one lane per app, a playhead, the sessions list and a detail panel. Blocks are merged for display only ([timeline-layout.ts](src/timeline-layout.ts)); the list and playhead use the real sessions. Keys: ← → sessions, Shift+← → days, T for today. Today updates live from core's change stream ([read-stream.ts](src/read-stream.ts)).
+- **Search**: as you type, with time and app filters, a preview of the captured text, and "Show in timeline". Captured text is always rendered as plain text, never as HTML.
 - **Event log** (under "Debug" in the sidebar): every raw event, including idle, lock and restart markers. Useful for checking why a duration came out as it did.
 - A recording-status card in the sidebar.
 
-"Today" is computed here, local midnight to now ([local-time.ts](src/local-time.ts)), and sent to core as UTC. Cards from the design that need later phases (Moments saved, Recent moments, search, Week views) are left out, not faked.
+"Today" is computed here, local midnight to now ([local-time.ts](src/local-time.ts)), and sent to core as UTC. Cards from the design that need later phases (Moments saved, Recent moments, Week views) are left out, not faked.
 
 ## Design system
 

@@ -12,6 +12,8 @@ const BASE_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 10_000;
 /** How long capture gets to exit after its stdin closes before it is killed. */
 const STOP_GRACE_MS = 3_000;
+/** Enough for {"v":1,"type":"text_snapshot","ts":... and no text. */
+const LINE_START_CHARS = 60;
 
 export interface CaptureSupervisorOptions {
   capture: CaptureCommand;
@@ -42,7 +44,7 @@ export class CaptureSupervisor {
     this.#log = options.logger.child({ module: "capture-supervisor" });
   }
 
-  status(): StatusResponse {
+  status(): Omit<StatusResponse, "textReadingPaused"> {
     const pid = this.#child?.pid;
     return {
       captureRunning: this.#child !== null && pid !== undefined,
@@ -80,7 +82,7 @@ export class CaptureSupervisor {
     });
     child.stdout.on("end", () => {
       const rest = splitter.end();
-      if (rest !== null) this.#log.warn({ line: truncate(rest) }, "capture exited mid-line");
+      if (rest !== null) this.#log.warn({ line: lineStart(rest) }, "capture exited mid-line");
     });
 
     // Capture's stderr carries its warnings and tracebacks. Forward them into
@@ -153,7 +155,7 @@ export class CaptureSupervisor {
       case "blank":
         return;
       case "rejected":
-        this.#log.warn({ reason: parsed.reason, line: truncate(line) }, "rejected capture line");
+        this.#log.warn({ reason: parsed.reason, line: lineStart(line) }, "rejected capture line");
         return;
       case "event":
         this.#lastEventAt = Date.now();
@@ -188,6 +190,17 @@ export class CaptureSupervisor {
       this.start();
     }, delay);
   }
+}
+
+/**
+ * For logging lines that could not be used. Short, because a line can hold text
+ * from the screen, and none of that belongs in a log file: this reaches just
+ * past the version, type and timestamp.
+ */
+function lineStart(line: string): string {
+  return line.length > LINE_START_CHARS
+    ? `${line.slice(0, LINE_START_CHARS)}… (${String(line.length)} characters)`
+    : line;
 }
 
 function truncate(text: string): string {

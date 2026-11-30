@@ -1,5 +1,6 @@
 import { Writable } from "node:stream";
 import type { NewEvent } from "@timefold/contracts";
+import type { InsertResult } from "@timefold/storage";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventBatcher } from "../src/event-batcher.js";
@@ -7,17 +8,18 @@ import { EventBatcher } from "../src/event-batcher.js";
 const event = (ts: number): NewEvent => ({ v: 1, type: "idle_start", ts });
 
 /** A store that records each batch, and fails the first `failures` calls. */
-function recordingStore(failures = 0) {
+function recordingStore(failures = 0, snapshotsWithoutFocus = 0) {
   const batches: number[][] = [];
   let failuresLeft = failures;
   return {
     batches,
-    insertBatch(events: readonly NewEvent[]): void {
+    insertBatch(events: readonly NewEvent[]): InsertResult {
       if (failuresLeft > 0) {
         failuresLeft -= 1;
         throw new Error("SQLITE_BUSY");
       }
       batches.push(events.map((e) => e.ts));
+      return { snapshotsWithoutFocus };
     },
   };
 }
@@ -110,6 +112,14 @@ describe("EventBatcher", () => {
     batcher.add(event(1));
     batcher.flush();
     expect(stored).toEqual([]);
+  });
+
+  it("logs texts that could not be linked to a focus event", () => {
+    const { logger, lines } = collectingLogger();
+    const batcher = new EventBatcher({ store: recordingStore(0, 2), logger });
+    batcher.add(event(1));
+    batcher.flush();
+    expect(lines).toMatchObject([{ level: 50, count: 2 }]);
   });
 
   it("logs a batch that fails twice with its size, then carries on", () => {

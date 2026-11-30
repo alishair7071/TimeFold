@@ -6,11 +6,12 @@ import { join } from "node:path";
 import type { UiBridgeData } from "@timefold/contracts";
 import { app, dialog, ipcMain, type Tray } from "electron";
 import { createAppTray } from "./app-tray";
-import { BRIDGE_CHANNEL } from "./bridge-channel";
+import { BRIDGE_CHANNEL, HIDE_WINDOW_CHANNEL } from "./bridge-channel";
 import { startCore, type RunningCore } from "./core-process";
 import { registerGlobalHotkey, unregisterGlobalHotkeys } from "./global-hotkey";
 import { createMainWindow, type MainWindow } from "./main-window";
 import { loadShellConfig } from "./shell-config";
+import { createTextReadingControl, type TextReadingControl } from "./text-reading-control";
 import { createShellLogger, type ShellLogger } from "./shell-logger";
 import { registerUiScheme, serveUi } from "./ui-protocol";
 
@@ -44,7 +45,7 @@ async function start(): Promise<void> {
   core.onUnexpectedExit((reason) => fail(log, "TimeFold's background service stopped.", reason));
 
   // Before the window loads, so the page's first read already has the status.
-  const hotkey = registerGlobalHotkey(() => window?.toggleTimeline(), log);
+  const hotkey = registerGlobalHotkey(() => window?.toggleSearch(), log);
   const bridge: UiBridgeData = {
     apiBaseUrl: core.handshake.apiBaseUrl,
     token: core.handshake.token,
@@ -53,6 +54,7 @@ async function start(): Promise<void> {
   ipcMain.on(BRIDGE_CHANNEL, (event) => {
     event.returnValue = bridge;
   });
+  ipcMain.on(HIDE_WINDOW_CHANNEL, () => window?.hide());
   if (config.ui.distDir !== undefined) serveUi(config.ui.distDir, bridge.apiBaseUrl);
 
   const icon = join(app.getAppPath(), "assets", "tray-icon.ico");
@@ -61,7 +63,19 @@ async function start(): Promise<void> {
     preload: join(import.meta.dirname, "preload.cjs"),
     icon: join(app.getAppPath(), "assets", "app-icon.ico"),
   });
-  tray = createAppTray({ icon, onToggle: () => window?.toggle(), onQuit: () => app.quit() });
+  let textReading: TextReadingControl;
+  try {
+    textReading = await createTextReadingControl(core.handshake, log);
+  } catch (error) {
+    fail(log, "TimeFold's background service did not answer.", error);
+    return;
+  }
+  tray = createAppTray({
+    icon,
+    textReading,
+    onToggle: () => window?.toggle(),
+    onQuit: () => app.quit(),
+  });
 
   app.on("second-instance", () => window?.show());
 }

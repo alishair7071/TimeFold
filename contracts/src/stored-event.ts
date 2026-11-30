@@ -17,6 +17,9 @@ import { TitleChangeEvent } from "./title-change-event.js";
  * Capture's events lose the wire-protocol version `v` (it describes the stdout
  * stream, not the data) and gain the row `id`. Core's own events gain the `id`.
  *
+ * Captured texts (text_snapshot) are not here: they live in their own table and
+ * come back through search and snapshots.
+ *
  * Phase 1 focus rows have no exe_path; they come back with `exe_path: null`,
  * which the focus schema already allows, so old history stays valid.
  */

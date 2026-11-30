@@ -1,10 +1,10 @@
 import type { HotkeyStatus, StatusResponse } from "@timefold/contracts";
-import { Clock, House, ScrollText, TextAlignStart, TriangleAlert } from "lucide-react";
+import { Clock, House, ScrollText, Search, TextAlignStart, TriangleAlert } from "lucide-react";
 import { NavItem } from "./components/NavItem";
 import { RecordingCard } from "./RecordingCard";
 import type { PollState } from "./use-polling";
 
-export type Page = "home" | "timeline" | "event-log";
+export type Page = "home" | "timeline" | "search" | "event-log";
 
 interface SidebarProps {
   page: Page;
@@ -17,9 +17,8 @@ interface SidebarProps {
 /**
  * Brand, navigation and recording status.
  *
- * Main pages at the top: Home and Timeline so far; Search and Settings arrive
- * with the phases that need them. Debug tools sit apart at the bottom,
- * so they never read as part of the product.
+ * Main pages at the top; Settings arrives with the phase that needs it. Debug
+ * tools sit apart at the bottom, so they never read as part of the product.
  */
 export function Sidebar({ page, onNavigate, status, hotkey }: SidebarProps) {
   return (
@@ -46,6 +45,14 @@ export function Sidebar({ page, onNavigate, status, hotkey }: SidebarProps) {
           active={page === "timeline"}
           onSelect={() => {
             onNavigate("timeline");
+          }}
+        />
+        <NavItem
+          icon={Search}
+          label="Search"
+          active={page === "search"}
+          onSelect={() => {
+            onNavigate("search");
           }}
         />
       </nav>

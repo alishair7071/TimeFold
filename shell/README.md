@@ -9,9 +9,9 @@
 1. Takes the single-instance lock. A second launch focuses the first window instead.
 2. Starts core, reads its handshake line (API URL and token), and passes `--data-dir` (`%APPDATA%\TimeFold`) and `--allowed-origin`.
 3. Serves the built UI at `app://timefold/` with a strict Content Security Policy.
-4. Hands the UI `window.timefold` (connection details, shortcut status, "open the Timeline") through the preload script (`contextIsolation` on, `nodeIntegration` off, sandboxed).
-5. Registers the global shortcut **Ctrl+Alt+T**: it opens the Timeline at now, or hides the window if it has focus. If another app owns the shortcut, the UI shows a warning ([global-hotkey.ts](src/global-hotkey.ts)).
-6. Lives in the tray. Closing the window hides it; **Quit** stops core, which stops capture.
+4. Hands the UI `window.timefold` (connection details, shortcut status, "open Search", hide the window) through the preload script (`contextIsolation` on, `nodeIntegration` off, sandboxed).
+5. Registers the global shortcut **Ctrl+Alt+T**: it opens Search, ready to type, or hides the window if it has focus. Esc hides it too. If another app owns the shortcut, the UI shows a warning ([global-hotkey.ts](src/global-hotkey.ts)).
+6. Lives in the tray, whose menu can pause reading text ([text-reading-control.ts](src/text-reading-control.ts)). Closing the window hides it; **Quit** stops core, which stops capture.
 
 If the shell is killed outright (Task Manager), Windows terminates core and capture with it: Node puts children in a kill-on-close job object. Nothing is orphaned, and the next launch recovers the stale lock. See [ADR 5](../docs/adr/0005-stdin-eof-as-shutdown-signal.md).
 

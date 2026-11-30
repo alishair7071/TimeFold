@@ -9,6 +9,7 @@ from timefold_contracts.capture_event import (
     SessionUnlockEvent,
     SystemResumeEvent,
     SystemSuspendEvent,
+    TextSnapshotEvent,
     TitleChangeEvent,
 )
 
@@ -21,5 +22,6 @@ __all__ = [
     "SessionUnlockEvent",
     "SystemResumeEvent",
     "SystemSuspendEvent",
+    "TextSnapshotEvent",
     "TitleChangeEvent",
 ]

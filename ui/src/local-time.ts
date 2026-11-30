@@ -105,6 +105,13 @@ export function formatMonth(epochMs: number): string {
   return monthFormat.format(new Date(epochMs));
 }
 
+/** "Today, 14:22", "Yesterday, 14:22" or "Thu 27 Nov, 14:22", relative to `nowMs`. */
+export function formatMoment(epochMs: number, nowMs: number): string {
+  const day = formatDay(epochMs, nowMs);
+  const short = day === "Today" || day === "Yesterday" ? day : formatShortDate(epochMs);
+  return `${short}, ${formatClock(epochMs)}`;
+}
+
 /** "Thu 27 Nov" */
 export function formatShortDate(epochMs: number): string {
   return shortDateFormat.format(new Date(epochMs));

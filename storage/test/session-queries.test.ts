@@ -121,6 +121,7 @@ describe("summarize", () => {
       durationMs: 10 * MIN,
       startedAt: at(80),
       endedAt: at(90),
+      followsPrevious: false,
     });
   });
 
@@ -318,6 +319,93 @@ describe("session times and filters", () => {
   });
 });
 
+describe("the two-second minimum", () => {
+  const ms = (value: number): number => T0 + value;
+
+  it.each([
+    [1_900, 0],
+    [1_999, 0],
+    [2_000, 1],
+  ])("a visit of %i ms gives %i sessions", (length, count) => {
+    store.insertBatch([
+      focus(ms(0), "Code.exe"),
+      focus(ms(60_000), "chrome.exe"),
+      focus(ms(60_000 + length), "slack.exe"),
+      mark(ms(120_000), "session_lock"),
+    ]);
+    const range = { from: ms(0), to: ms(120_000) };
+    const chrome = store.listSessions({ ...range, limit: 10, app: "chrome.exe" });
+    expect(chrome).toHaveLength(count);
+    // Summary, sessions and rollups agree, and the short visit's time is nobody's.
+    const expected = 120_000 - (count === 0 ? length : 0);
+    expect(store.summarize(range).activeMs).toBe(expected);
+    const rollup = store.rollup([ms(0), ms(90_000), ms(120_000)]);
+    expect(rollup.flatMap((i) => i.apps).reduce((sum, a) => sum + a.activeMs, 0)).toBe(expected);
+    expect(store.summarize(range).switchCount).toBe(1 + count);
+  });
+
+  it("coming back to the same window after a short visit is not a switch", () => {
+    store.insertBatch([
+      focus(ms(0), "Code.exe"),
+      focus(ms(60_000), "chrome.exe"),
+      focus(ms(61_000), "Code.exe"),
+      focus(ms(90_000), "slack.exe"),
+      mark(ms(120_000), "session_lock"),
+    ]);
+    const range = { from: ms(0), to: ms(120_000) };
+    expect(store.summarize(range).switchCount).toBe(1);
+    const sessions = store.listSessions({ ...range, limit: 10, after: { startedAt: 0, id: 0 } });
+    expect(sessions.map((s) => s.followsPrevious)).toEqual([false, true, true]);
+  });
+
+  it("a pause between sessions breaks followsPrevious, a short visit doesn't hide it", () => {
+    store.insertBatch([
+      focus(ms(0), "Code.exe"),
+      focus(ms(30_000), "chrome.exe"),
+      mark(ms(30_500), "session_lock"),
+      mark(ms(31_000), "session_unlock"),
+      focus(ms(31_000), "Code.exe"),
+    ]);
+    const sessions = store.listSessions({ from: ms(0), to: ms(60_000), limit: 10 });
+    expect(sessions.map((s) => s.followsPrevious)).toEqual([false, false]);
+    expect(store.summarize({ from: ms(0), to: ms(60_000) }).switchCount).toBe(0);
+  });
+
+  it("judges the real length: both sides of a boundary keep their part", () => {
+    store.insertBatch([focus(ms(59_000), "Code.exe"), mark(ms(61_500), "session_lock")]);
+    const rollup = store.rollup([ms(0), ms(60_000), ms(120_000)]);
+    expect(rollup.map((i) => i.apps[0]?.activeMs)).toEqual([1_000, 1_500]);
+  });
+
+  it("an open session counts once it has lasted two seconds as of now", () => {
+    store.insertBatch([focus(ms(0), "Code.exe")]);
+    const range = { from: ms(0), to: ms(1_000) };
+    expect(store.listSessions({ ...range, limit: 1, asOf: ms(1_500) })).toEqual([]);
+    expect(store.listSessions({ ...range, limit: 1, asOf: ms(2_000) })).toHaveLength(1);
+  });
+
+  it("a page read without input for 150 s stays a full-length session", () => {
+    // The idle threshold is 180 s, so 150 s without input raises no idle_start
+    // at all (capture's test_idle_monitor.py covers that half).
+    store.insertBatch([focus(ms(0), "chrome.exe"), focus(ms(150_000), "Code.exe")]);
+    expect(
+      store.listSessions({ from: ms(0), to: ms(160_000), limit: 5, app: "chrome.exe" }),
+    ).toMatchObject([{ durationMs: 150_000 }]);
+  });
+
+  it("walking away for 5 minutes is still removed in full", () => {
+    // idle_start is backdated to the last input, 20 s into the session.
+    store.insertBatch([
+      focus(ms(0), "chrome.exe"),
+      mark(ms(20_000), "idle_start"),
+      mark(ms(320_000), "idle_end"),
+      focus(ms(320_000), "chrome.exe"),
+      mark(ms(330_000), "session_lock"),
+    ]);
+    expect(store.summarize({ from: ms(0), to: ms(330_000) }).activeMs).toBe(30_000);
+  });
+});
+
 describe("rollup", () => {
   it("adds up to the summary for the same range", () => {
     store.insertBatch(morning);
@@ -376,7 +464,9 @@ function replay(events: readonly NewEvent[], from: number, to: number) {
     if (open !== null) {
       const start = Math.max(open.ts, from);
       const end = Math.min(ts, to);
-      if (end > start) found.push([open.app, start, end]);
+      // Still open: its length as of `to`, like the query's default.
+      const real = (ts === Number.MAX_SAFE_INTEGER ? to : ts) - open.ts;
+      if (end > start && real >= 2_000) found.push([open.app, start, end]);
     }
     open = null;
   };

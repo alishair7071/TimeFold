@@ -53,14 +53,19 @@ function describe(state: PollState<StatusResponse>): Description {
     return { tone: "danger", heading: "Core unreachable", lines: [state.error.message] };
   }
 
-  const { captureRunning, capturePid, restartCount, lastEventAt } = state.data;
+  const { captureRunning, capturePid, restartCount, lastEventAt, textReadingPaused } = state.data;
   const lastSwitch =
     lastEventAt === null ? "No switch seen yet" : `Last switch ${formatTime(lastEventAt)}`;
   const details = [
     captureRunning && capturePid !== null ? `pid ${String(capturePid)}` : null,
     restartCount > 0 ? `restarted ${String(restartCount)}×` : null,
   ].filter((part) => part !== null);
-  const lines = details.length > 0 ? [lastSwitch, details.join(" · ")] : [lastSwitch];
+  const lines = [
+    lastSwitch,
+    ...(details.length > 0 ? [details.join(" · ")] : []),
+    // Paused from the tray, until resumed there: easy to forget, so always shown.
+    ...(textReadingPaused ? ["Reading text is paused"] : []),
+  ];
 
   return captureRunning
     ? { tone: "success", heading: "Recording", lines }

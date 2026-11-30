@@ -21,6 +21,55 @@ export interface ListEventsOptions {
 export interface TimeRange {
   from: number;
   to: number;
+  /**
+   * The current time: how long a session that is still open has lasted so far.
+   * Defaults to `to`, which is right unless `to` lies in the past.
+   */
+  asOf?: number;
+}
+
+/** Already safe for FTS5; see core's search-query-parser.ts. */
+export interface SearchOptions extends TimeRange {
+  match: string;
+  app?: string;
+  limit: number;
+  offset: number;
+}
+
+/** Text with MARK_START and MARK_END around the matches. */
+export interface SearchHit {
+  focusEventId: number;
+  app: string | null;
+  markedTitle: string;
+  /** Null when only titles matched. */
+  markedText: string | null;
+  ts: number;
+  matchCount: number;
+  snapshotId: number | null;
+  session: Session | null;
+}
+
+export interface SearchPage {
+  hits: SearchHit[];
+  /** Pass as `offset` for the next page; null when there is none. */
+  nextOffset: number | null;
+  /** Only the newest matches were ranked. */
+  capped: boolean;
+}
+
+export interface TextSnapshot {
+  id: number;
+  focusEventId: number;
+  ts: number;
+  app: string | null;
+  title: string;
+  text: string;
+  truncated: boolean;
+}
+
+export interface InsertResult {
+  /** Texts that couldn't be stored because no focus event precedes them. */
+  snapshotsWithoutFocus: number;
 }
 
 export interface ListSessionsOptions extends TimeRange {
@@ -54,8 +103,11 @@ export interface RunStart {
  * across core.
  */
 export interface EventStore {
-  /** All or nothing: one transaction. Throws if any event can't be written. */
-  insertBatch(events: readonly NewEvent[]): void;
+  /**
+   * All or nothing: one transaction. Throws if any event can't be written.
+   * Events go in before texts, so a text finds the focus event it belongs to.
+   */
+  insertBatch(events: readonly NewEvent[]): InsertResult;
   /** Newest first. */
   listEvents(options: ListEventsOptions): StoredEvent[];
 
@@ -64,7 +116,22 @@ export interface EventStore {
   /** Newest first (oldest first with `after`), clipped to the range. */
   listSessions(options: ListSessionsOptions): Session[];
   /** One entry per interval between consecutive boundaries (ascending UTC ms). */
-  rollup(boundaries: readonly number[]): IntervalTotals[];
+  rollup(boundaries: readonly number[], asOf?: number): IntervalTotals[];
+  /** The session started by this focus event, or null if it started none. */
+  sessionOf(focusEventId: number, asOf: number): Session | null;
+
+  /** One hit per session, best first. */
+  search(options: SearchOptions): SearchPage;
+  snapshot(id: number): TextSnapshot | null;
+  /** The snapshot's text with matches marked, or null if it doesn't match. */
+  markedSnapshot(id: number, match: string): string | null;
+  /** The newest text read during a session. */
+  sessionSnapshot(focusEventId: number): TextSnapshot | null;
+  /** The newest text of the same app and title in a time range. */
+  earlierSnapshot(
+    page: { app: string | null; title: string },
+    range: TimeRange,
+  ): TextSnapshot | null;
 
   /**
    * Where the program with this file name was last seen running, or null.

@@ -8,6 +8,7 @@ import {
   SystemResumeEvent,
   SystemSuspendEvent,
 } from "./presence-events.js";
+import { TextSnapshotEvent } from "./text-snapshot-event.js";
 import { TitleChangeEvent } from "./title-change-event.js";
 
 /**
@@ -29,6 +30,7 @@ export const CaptureEvent = z
     SessionUnlockEvent,
     SystemSuspendEvent,
     SystemResumeEvent,
+    TextSnapshotEvent,
   ])
   .meta({ title: "CaptureEvent", description: "One line of capture's stdout." });
 

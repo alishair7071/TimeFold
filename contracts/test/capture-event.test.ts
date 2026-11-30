@@ -36,6 +36,22 @@ describe("CaptureEvent", () => {
     expect(CaptureEvent.parse(event)).toEqual(event);
   });
 
+  it("accepts a text snapshot, and rejects one without text or with a bad hash", () => {
+    const snapshot = {
+      ...valid,
+      type: "text_snapshot",
+      text: "hello",
+      text_hash: "a".repeat(64),
+      char_count: 5,
+      truncated: false,
+    };
+    expect(CaptureEvent.parse(snapshot)).toEqual(snapshot);
+    expect(CaptureEvent.safeParse({ ...snapshot, text: "" }).success).toBe(false);
+    expect(CaptureEvent.safeParse({ ...snapshot, text_hash: "nope" }).success).toBe(false);
+    // Texts are not events in storage.
+    expect(StoredEvent.safeParse({ ...snapshot, id: 1, v: undefined }).success).toBe(false);
+  });
+
   it.each([
     "idle_start",
     "idle_end",

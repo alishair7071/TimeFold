@@ -1,12 +1,14 @@
 import type { Session } from "@timefold/contracts";
-import { ImageOff } from "lucide-react";
 import { identifyApp } from "./app-identity";
 import { AppTile } from "./components/AppTile";
 import { Card } from "./components/Card";
+import type { ApiClient } from "./create-api-client";
 import { formatDuration } from "./format-duration";
 import { formatClock, formatDate, formatTime, localDayKey } from "./local-time";
+import { SessionText } from "./SessionText";
 
 interface SessionDetailProps {
+  api: ApiClient;
   session: Session | null;
   /** The selected moment. */
   ts: number;
@@ -14,25 +16,21 @@ interface SessionDetailProps {
   asOf: number;
 }
 
-export function SessionDetail({ session, ts, asOf }: SessionDetailProps) {
+export function SessionDetail({ api, session, ts, asOf }: SessionDetailProps) {
   return (
     <Card className="px-7 py-7">
-      <div className="grid h-[190px] place-items-center rounded-card border border-dashed border-border bg-page px-6 text-center">
-        <p className="flex flex-col items-center gap-3 text-body text-ink-muted">
-          <ImageOff size={18} strokeWidth={2} aria-hidden />
-          Screenshots arrive in a later update
-        </p>
-      </div>
-
       {session === null ? (
-        <div className="mt-5">
+        <div>
           <h2 className="text-card-title">Nothing recorded at this moment</h2>
           <p className="mt-1 text-body text-ink-secondary">
             {formatDate(ts)}, {formatTime(ts)}
           </p>
         </div>
       ) : (
-        <SessionFacts session={session} ts={ts} asOf={asOf} />
+        <>
+          <SessionFacts session={session} ts={ts} asOf={asOf} />
+          <SessionText api={api} session={session} asOf={asOf} />
+        </>
       )}
     </Card>
   );
@@ -53,7 +51,7 @@ function SessionFacts({ session, ts, asOf }: { session: Session; ts: number; asO
     },
   ];
   return (
-    <div className="mt-5">
+    <div>
       <div className="flex items-center gap-4">
         <AppTile app={session.app} />
         <div className="min-w-0">

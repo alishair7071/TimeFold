@@ -29,8 +29,8 @@ export function PrivacySettings({
     <Card className="px-7 py-7">
       <CardHeading icon={Lock} tone="danger" title="Privacy" hint="Apps that are never recorded" />
       <p className="mt-4 text-body text-ink-secondary">
-        Their time still counts, as &quot;Private app&quot;. Which app it was, its window titles and
-        its text are never stored.
+        Nothing of them is recorded or shown: not the app, its window titles, its text, or the time
+        you spent in them. Your day simply has a gap where they were.
       </p>
       <ul className="mt-4 flex flex-wrap gap-2.5">
         {BUILT_IN_EXCLUSIONS.map((app) => (
@@ -140,8 +140,8 @@ function AddExclusion({
           <span>
             <span className="font-semibold">Also delete existing history for this app</span>
             <span className="mt-0.5 block text-ink-secondary">
-              Removes its name, window titles and text. The time stays, as &quot;Private app&quot;.
-              This can&apos;t be undone.
+              Removes its name, window titles, text and time from your history, leaving a gap. This
+              can&apos;t be undone.
             </span>
           </span>
         </label>

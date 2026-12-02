@@ -7,7 +7,7 @@ const MAX_RECENT_MS = 24 * 60 * 60 * 1000;
 export const HistoryDeletion = z.discriminatedUnion("kind", [
   /** The last `ms` milliseconds. */
   z.strictObject({ kind: z.literal("recent"), ms: z.int().positive().max(MAX_RECENT_MS) }),
-  /** One excluded app's name, titles and text. Its time stays, as a private app. */
+  /** One excluded app's name, titles, text and time. A gap is left where it was. */
   z.strictObject({ kind: z.literal("app"), exe: ExcludedApp.shape.exe }),
   z.strictObject({ kind: z.literal("everything") }),
 ]);

@@ -14,7 +14,7 @@ class RecordingRules:
         self.pause_on_lock = config.pause_on_lock if config else True
 
     def is_private(self, app: str | None) -> bool:
-        """You asked not to record this app: only that a private app was in front."""
+        """You asked not to record this app: the event names nothing at all."""
         return app is not None and app.lower() in self._excluded
 
     def may_read(self, app: str | None, title: str) -> bool:

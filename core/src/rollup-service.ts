@@ -35,8 +35,8 @@ export class RollupService {
 
     const totals = new Map<string, { ref: AppRef; activeMs: number }>();
     for (const { apps } of intervals) {
-      for (const { app, excluded, activeMs } of apps) {
-        const ref = { app, excluded };
+      for (const { app, activeMs } of apps) {
+        const ref = { app };
         const total = totals.get(appKey(ref));
         if (total === undefined) totals.set(appKey(ref), { ref, activeMs });
         else total.activeMs += activeMs;

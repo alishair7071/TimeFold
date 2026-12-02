@@ -11,7 +11,7 @@ function recordingStore() {
       queries.push([...boundaries]);
       return boundaries.slice(1).map((to, i) => {
         const from = boundaries[i] ?? to;
-        const apps = to > from ? [{ app: "Code.exe", excluded: false, activeMs: to - from }] : [];
+        const apps = to > from ? [{ app: "Code.exe", activeMs: to - from }] : [];
         return { from, to, sessionCount: apps.length, apps };
       });
     },
@@ -66,31 +66,14 @@ describe("RollupService top apps", () => {
   it("picks six apps over the whole request and adds the rest up as other", () => {
     const apps = [70, 60, 50, 40, 30, 20, 10].map((activeMs, i) => ({
       app: `app${String(i)}.exe`,
-      excluded: false,
       activeMs,
     }));
     const service = new RollupService({
       rollup: ([from = 0, to = 0]) => [{ from, to, sessionCount: 7, apps }],
     });
     const { topApps, intervals } = service.rollup([0, 1_000], 100_000);
-    expect(topApps).toEqual(
-      [0, 1, 2, 3, 4, 5].map((i) => ({ app: `app${String(i)}.exe`, excluded: false })),
-    );
+    expect(topApps).toEqual([0, 1, 2, 3, 4, 5].map((i) => ({ app: `app${String(i)}.exe` })));
     expect(intervals[0]).toMatchObject({ activeMs: 280, otherMs: 10, sessionCount: 7 });
     expect(intervals[0]?.apps).toHaveLength(6);
-  });
-
-  it("keeps private apps apart from apps Windows wouldn't name", () => {
-    const apps = [
-      { app: null, excluded: true, activeMs: 10 },
-      { app: null, excluded: false, activeMs: 5 },
-    ];
-    const service = new RollupService({
-      rollup: ([from = 0, to = 0]) => [{ from, to, sessionCount: 2, apps }],
-    });
-    expect(service.rollup([0, 1_000], 100_000).topApps).toEqual([
-      { app: null, excluded: true },
-      { app: null, excluded: false },
-    ]);
   });
 });

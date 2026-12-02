@@ -40,16 +40,16 @@ export function mergeBlocks(sessions: readonly Session[]): Block[] {
   // Any pause starts a new stretch, so within one a gap holds only other apps.
   let stretch = 0;
 
-  for (const { app, excluded, start, end, followsPrevious } of sessions) {
+  for (const { app, start, end, followsPrevious } of sessions) {
     if (!followsPrevious) stretch += 1;
 
-    const key = appKey({ app, excluded });
+    const key = appKey({ app });
     const last = latest.get(key);
     if (last?.stretch === stretch && start - last.block.end < MERGE_GAP_MS) {
       last.block.end = end;
       last.block.sessionCount += 1;
     } else {
-      const block: Block = { app: { app, excluded }, start, end, sessionCount: 1 };
+      const block: Block = { app: { app }, start, end, sessionCount: 1 };
       blocks.push(block);
       latest.set(key, { block, stretch });
     }
@@ -64,10 +64,10 @@ export function mergeBlocks(sessions: readonly Session[]): Block[] {
  */
 export function layoutLanes(sessions: readonly Session[]): Lane[] {
   const totals = new Map<string, { app: AppRef; ms: number }>();
-  for (const { app, excluded, durationMs } of sessions) {
-    const total = totals.get(appKey({ app, excluded }));
+  for (const { app, durationMs } of sessions) {
+    const total = totals.get(appKey({ app }));
     if (total === undefined) {
-      totals.set(appKey({ app, excluded }), { app: { app, excluded }, ms: durationMs });
+      totals.set(appKey({ app }), { app: { app }, ms: durationMs });
     } else {
       total.ms += durationMs;
     }

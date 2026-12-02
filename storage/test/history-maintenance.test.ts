@@ -261,7 +261,7 @@ describe("deleteRange", () => {
 });
 
 describe("makePrivate", () => {
-  it("removes the name, titles and text, and keeps the time", () => {
+  it("removes the name, titles, text and the time", () => {
     store.insertBatch([
       focus(NOW, "Slack.exe", "secret channel"),
       text(NOW + 6_000, "Slack.exe", "secret words"),
@@ -272,8 +272,7 @@ describe("makePrivate", () => {
     ]);
     maintenance.makePrivate("slack.exe", () => undefined);
     expect(store.summarize({ from: NOW, to: NOW + 4 * MIN }).apps).toEqual([
-      { app: null, excluded: true, activeMs: 2 * MIN, sessionCount: 2 },
-      { app: "Code.exe", excluded: false, activeMs: 2 * MIN, sessionCount: 2 },
+      { app: "Code.exe", activeMs: 2 * MIN, sessionCount: 2 },
     ]);
     expect(found("secret")).toBe(0);
     expect(found("Code")).toBe(2);

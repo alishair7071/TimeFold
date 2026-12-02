@@ -14,7 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
-import { identifyApp } from "./app-identity";
+import { EXCLUDED_APP, identifyApp } from "./app-identity";
 import { AppTile } from "./components/AppTile";
 import { formatDay, formatTime, localDayKey } from "./local-time";
 
@@ -66,8 +66,10 @@ function EventRow({ event }: { event: StoredEvent }) {
 
   switch (event.type) {
     case "focus": {
-      const app = identifyApp(event);
-      const title = event.excluded ? "Excluded: not recorded" : event.title;
+      // An app you excluded. The row is kept, naming nothing, because it still
+      // ends the session before it; no session, lane or total comes of it.
+      const app = event.excluded ? EXCLUDED_APP : identifyApp(event);
+      const title = event.excluded ? "An app you excluded was in front" : event.title;
       return (
         <li className="flex items-center gap-5 rounded-control px-2 py-3 hover:bg-page">
           {time}

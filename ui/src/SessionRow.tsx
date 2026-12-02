@@ -6,8 +6,7 @@ import { formatDuration } from "./format-duration";
 import { formatClock } from "./local-time";
 
 /** What to show where a window title goes. */
-export function windowTitle({ title, excluded }: Pick<Session, "title" | "excluded">): string {
-  if (excluded) return "Not recorded: you excluded this app";
+export function windowTitle({ title }: Pick<Session, "title">): string {
   return title === "" ? "Untitled window" : title;
 }
 

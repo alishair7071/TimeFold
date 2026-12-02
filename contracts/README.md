@@ -8,7 +8,7 @@
 - Core's own events ([core-events.ts](src/core-events.ts)): `capture_started/stopped`, `capture_paused/resumed`, `history_gap_start/end`. Capture can't send them.
 - `CaptureControl` ([capture-control.ts](src/capture-control.ts)): what core tells capture on stdin.
 - `Settings` ([settings.ts](src/settings.ts)): every setting, its limits and its default.
-- `AppRef` ([app-ref.ts](src/app-ref.ts)): an app, a private app, or one Windows wouldn't name.
+- `AppRef` ([app-ref.ts](src/app-ref.ts)): an app, or one Windows wouldn't name. An app you excluded is never one: it has no time and no name anywhere.
 - `StoredEvent` ([stored-event.ts](src/stored-event.ts)): all of the above as they come back from the database, without `v` and with `id`. Phase 1 focus rows read back with `exe_path: null`.
 - `Session`, `SummaryResponse`, `SessionsResponse`: durations, which are derived, never stored. See [ADR 7](../docs/adr/0007-durations-computed-on-read.md).
 

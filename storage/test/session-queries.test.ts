@@ -112,8 +112,8 @@ describe("summarize", () => {
     const code = 10 * MIN + 10 * MIN + 9 * MIN;
     const chrome = 2 * MIN + 5 * MIN + 5 * MIN + (4 * MIN + 59 * SEC);
     expect(summary.apps).toEqual([
-      { app: "Code.exe", excluded: false, activeMs: code, sessionCount: 3 },
-      { app: "chrome.exe", excluded: false, activeMs: chrome, sessionCount: 4 },
+      { app: "Code.exe", activeMs: code, sessionCount: 3 },
+      { app: "chrome.exe", activeMs: chrome, sessionCount: 4 },
     ]);
     expect(summary.activeMs).toBe(code + chrome);
     expect(summary.appCount).toBe(2);
@@ -123,7 +123,6 @@ describe("summarize", () => {
     expect(summary.longestSession).toEqual({
       id: 17,
       app: "Code.exe",
-      excluded: false,
       title: "capture-supervisor.ts — timefold",
       start: at(80),
       end: at(90),
@@ -150,8 +149,8 @@ describe("summarize", () => {
     const summary = store.summarize({ from: at(5), to: at(30) });
     // Code 05:00–10:00, Chrome 10:00–12:00 and 20:00–25:00.
     expect(summary.apps).toEqual([
-      { app: "chrome.exe", excluded: false, activeMs: 7 * MIN, sessionCount: 2 },
-      { app: "Code.exe", excluded: false, activeMs: 5 * MIN, sessionCount: 1 },
+      { app: "chrome.exe", activeMs: 7 * MIN, sessionCount: 2 },
+      { app: "Code.exe", activeMs: 5 * MIN, sessionCount: 1 },
     ]);
     expect(summary.switchCount).toBe(1);
   });
@@ -461,7 +460,7 @@ describe("pauses you asked for", () => {
 });
 
 describe("private apps", () => {
-  it("keep their time, apart from apps Windows wouldn't name", () => {
+  it("take no time at all, unlike apps Windows wouldn't name", () => {
     store.insertBatch([
       focus(at(0), "Code.exe"),
       privateFocus(at(10)),
@@ -469,14 +468,23 @@ describe("private apps", () => {
       focus(at(25), "Code.exe"),
     ]);
     const range = { from: at(0), to: at(30) };
+    // The ten minutes in the private app belong to nobody: not to it, and not
+    // to the app before it, whose session the private focus still ends.
     expect(store.summarize(range).apps).toEqual([
-      { app: "Code.exe", excluded: false, activeMs: 15 * MIN, sessionCount: 2 },
-      { app: null, excluded: true, activeMs: 10 * MIN, sessionCount: 1 },
-      { app: null, excluded: false, activeMs: 5 * MIN, sessionCount: 1 },
+      { app: "Code.exe", activeMs: 15 * MIN, sessionCount: 2 },
+      { app: null, activeMs: 5 * MIN, sessionCount: 1 },
     ]);
-    expect(store.rollup([range.from, range.to])[0]?.apps).toHaveLength(3);
+    expect(store.summarize(range).activeMs).toBe(20 * MIN);
+    expect(store.rollup([range.from, range.to])[0]?.apps).toHaveLength(2);
+    expect(store.listSessions({ ...range, limit: 10 }).map((s) => s.start)).toEqual([
+      at(25),
+      at(20),
+      at(0),
+    ]);
     const unknown = store.listSessions({ ...range, limit: 10, app: null });
     expect(unknown.map((s) => s.start)).toEqual([at(20)]);
+    // The row is still there: nameless, so the session before it ends.
+
     expect(store.listEvents({ limit: 3 })[2]).toEqual({
       ...{ id: 2, type: "focus", ts: at(10), pid: null, app: null },
       ...{ exe_path: null, title: null, excluded: true },
@@ -535,13 +543,13 @@ describe("rollup", () => {
         from: at(0),
         to: at(60),
         sessionCount: 1,
-        apps: [{ app: "Code.exe", excluded: false, activeMs: 10 * MIN }],
+        apps: [{ app: "Code.exe", activeMs: 10 * MIN }],
       },
       {
         from: at(60),
         to: at(120),
         sessionCount: 1,
-        apps: [{ app: "Code.exe", excluded: false, activeMs: 15 * MIN }],
+        apps: [{ app: "Code.exe", activeMs: 15 * MIN }],
       },
     ]);
   });
@@ -555,8 +563,8 @@ describe("rollup", () => {
     ]);
     const days = store.rollup([midnight - day, midnight, midnight + day]);
     expect(days.map((d) => d.apps)).toEqual([
-      [{ app: "Code.exe", excluded: false, activeMs: 40 * MIN }],
-      [{ app: "Code.exe", excluded: false, activeMs: 25 * MIN }],
+      [{ app: "Code.exe", activeMs: 40 * MIN }],
+      [{ app: "Code.exe", activeMs: 25 * MIN }],
     ]);
   });
 

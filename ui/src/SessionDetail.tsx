@@ -30,7 +30,7 @@ export function SessionDetail({ api, session, ts, asOf }: SessionDetailProps) {
       ) : (
         <>
           <SessionFacts session={session} ts={ts} asOf={asOf} />
-          {!session.excluded && <SessionText api={api} session={session} asOf={asOf} />}
+          <SessionText api={api} session={session} asOf={asOf} />
         </>
       )}
     </Card>
@@ -74,11 +74,9 @@ function SessionFacts({ session, ts, asOf }: { session: Session; ts: number; asO
           </div>
         ))}
       </dl>
-      {!session.excluded && (
-        <p className="mt-4 text-meta text-ink-muted">
-          The title shown is the one the window had when the session began.
-        </p>
-      )}
+      <p className="mt-4 text-meta text-ink-muted">
+        The title shown is the one the window had when the session began.
+      </p>
     </div>
   );
 }

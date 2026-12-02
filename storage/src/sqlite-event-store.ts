@@ -71,7 +71,6 @@ type EventColumns = [
 interface SessionRow {
   id: number;
   app: string | null;
-  excluded: 0 | 1;
   title: string;
   start: number;
   end: number;
@@ -118,13 +117,12 @@ const TITLE_WEIGHT = 0.8;
 /** SUMMARY_SQL returns three kinds of row; each fills the columns it needs. */
 type SummaryRow =
   | { kind: "total"; ms: number | null; n: number | null }
-  | { kind: "app"; ms: number; n: number; app: string | null; excluded: 0 | 1 }
+  | { kind: "app"; ms: number; n: number; app: string | null }
   | ({ kind: "longest" } & SessionRow);
 
 interface RollupRow {
   i: number;
   app: string | null;
-  excluded: 0 | 1;
   ms: number;
   n: number;
 }
@@ -351,7 +349,6 @@ export class SqliteEventStore implements EventStore {
         case "app":
           summary.apps.push({
             app: row.app,
-            excluded: row.excluded === 1,
             activeMs: row.ms,
             sessionCount: row.n,
           });
@@ -407,7 +404,7 @@ export class SqliteEventStore implements EventStore {
       const interval = intervals[row.i];
       if (interval === undefined)
         throw new Error(`rollup row for unknown interval ${String(row.i)}`);
-      interval.apps.push({ app: row.app, excluded: row.excluded === 1, activeMs: row.ms });
+      interval.apps.push({ app: row.app, activeMs: row.ms });
       interval.sessionCount += row.n;
     }
     return intervals;
@@ -620,7 +617,6 @@ function toSession(row: SessionRow): Session {
   return {
     id,
     app,
-    excluded: row.excluded === 1,
     title,
     start,
     end,

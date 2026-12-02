@@ -22,19 +22,21 @@ const KNOWN_APPS: Record<string, AppIdentity> = {
   "winword.exe": { name: "Word", initials: "W", tone: "word" },
 };
 
+/**
+ * A focus event of an app you excluded, in the event log. Nowhere else: it
+ * starts no session, so it reaches no list, lane or total.
+ */
+export const EXCLUDED_APP: AppIdentity = { name: "Not recorded", initials: "", tone: "other" };
+
 /** Capture couldn't read the process's path (rare: see capture's README). */
 const UNKNOWN_APP: AppIdentity = { name: "Unknown app", initials: "?", tone: "other" };
 
-/** An app you excluded: there is time, and nothing that says whose. */
-const PRIVATE_APP: AppIdentity = { name: "Private app", initials: "", tone: "other" };
-
 /** An app known by its file name, e.g. from a search result. */
 export function namedApp(app: string | null): AppRef {
-  return { app, excluded: false };
+  return { app };
 }
 
-export function identifyApp({ app, excluded }: AppRef): AppIdentity {
-  if (excluded) return PRIVATE_APP;
+export function identifyApp({ app }: AppRef): AppIdentity {
   if (app === null) return UNKNOWN_APP;
 
   // Windows paths, so split on both separators.

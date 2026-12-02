@@ -21,6 +21,12 @@
  * threshold can change and all history follows. The REAL length counts, not the
  * clipped one, or a session crossing midnight could lose its shorter side.
  *
+ * A focus event of an app you excluded starts no session. The row is kept,
+ * naming nothing, because it still ends the session before it: without it the
+ * app you were in beforehand would be credited with the time you spent in the
+ * excluded one. It also breaks the stretch, so the sessions either side of it
+ * are not a window switch. Nothing of it is ever shown or counted.
+ *
  * A focus event that happens while a pause is open starts nothing. Example: the
  * lock screen (LockApp.exe) takes focus right after you lock. There are five
  * kinds of pause:
@@ -90,7 +96,7 @@ export const PAUSE_TYPES = [
 
 /**
  * Every session overlapping [@from, @to), clipped to it. Columns: id, app,
- * excluded, title, start, end, started_at, ended_at, follows, is_switch.
+ * title, start, end, started_at, ended_at, follows, is_switch.
  * Parameters: @from, @to, @asOf.
  *
  * Step by step:
@@ -117,12 +123,12 @@ pause_type(type) AS (
   VALUES ${PAUSE_TYPES.map((type) => `('${type}')`).join(", ")}
 ),
 ev AS MATERIALIZED (
-  SELECT id, type, ts, ROW_NUMBER() OVER (ORDER BY ts, id) AS pos
+  SELECT id, type, ts, excluded, ROW_NUMBER() OVER (ORDER BY ts, id) AS pos
   FROM (
-    SELECT e.id, e.type, e.ts FROM events AS e INDEXED BY events_boundary
+    SELECT e.id, e.type, e.ts, e.excluded FROM events AS e INDEXED BY events_boundary
     WHERE e.ts >= (SELECT ts FROM lo) AND e.ts < @to AND e.type IN (${SESSION_TYPES})
     UNION ALL
-    SELECT e.id, e.type, e.ts FROM pause_type JOIN events AS e ON e.id = (
+    SELECT e.id, e.type, e.ts, e.excluded FROM pause_type JOIN events AS e ON e.id = (
       SELECT x.id FROM events AS x
       WHERE x.type = pause_type.type AND x.ts < (SELECT ts FROM lo)
       ORDER BY x.ts DESC, x.id DESC LIMIT 1
@@ -130,7 +136,7 @@ ev AS MATERIALIZED (
   )
 ),
 st AS (
-  SELECT id, type, ts, pos,
+  SELECT id, type, ts, excluded, pos,
     MAX(CASE WHEN type = 'idle_start' THEN pos END) OVER upto AS idle_on,
     MAX(CASE WHEN type IN ('idle_end', 'capture_started', 'capture_resumed') THEN pos END) OVER upto AS idle_off,
     MAX(CASE WHEN type = 'session_lock' THEN pos END) OVER upto AS lock_on,
@@ -145,7 +151,7 @@ st AS (
   WINDOW upto AS (ORDER BY pos ROWS UNBOUNDED PRECEDING)
 ),
 bd AS (
-  SELECT id, type, ts, pos,
+  SELECT id, type, ts, excluded, pos,
     (COALESCE(idle_on, 0) > COALESCE(idle_off, 0)
       OR COALESCE(lock_on, 0) > COALESCE(lock_off, 0)
       OR COALESCE(sleep_on, 0) > COALESCE(sleep_off, 0)
@@ -155,9 +161,9 @@ bd AS (
   WHERE type IN (${BOUNDARY_TYPES})
 ),
 seq AS (
-  SELECT id, type, ts, pos, paused,
+  SELECT id, type, ts, excluded, pos, paused,
     LEAD(ts) OVER by_pos AS next_ts,
-    SUM(type <> 'focus' OR paused) OVER by_pos AS stretch
+    SUM(type <> 'focus' OR paused OR excluded) OVER by_pos AS stretch
   FROM bd
   WINDOW by_pos AS (ORDER BY pos)
 ),
@@ -170,20 +176,19 @@ real AS (
   SELECT id, ts AS started_at, pos, stretch,
     COALESCE(next_ts, (SELECT ts FROM after_to)) AS ended_at
   FROM seq
-  WHERE type = 'focus' AND NOT paused
+  WHERE type = 'focus' AND NOT paused AND NOT excluded
 ),
 kept AS (
-  SELECT r.id, r.started_at, r.ended_at, e.app, e.excluded, COALESCE(e.title, '') AS title,
+  SELECT r.id, r.started_at, r.ended_at, e.app, COALESCE(e.title, '') AS title,
     COALESCE(LAG(r.stretch) OVER by_pos = r.stretch, 0) AS follows,
     LAG(r.ended_at) OVER by_pos = r.started_at AS touches,
-    (LAG(e.app) OVER by_pos IS e.app AND LAG(e.title) OVER by_pos IS e.title
-      AND LAG(e.excluded) OVER by_pos IS e.excluded) AS same_page
+    (LAG(e.app) OVER by_pos IS e.app AND LAG(e.title) OVER by_pos IS e.title) AS same_page
   FROM real AS r JOIN events AS e ON e.id = r.id
   WHERE COALESCE(r.ended_at, @asOf) - r.started_at >= ${String(MIN_SESSION_MS)}
   WINDOW by_pos AS (ORDER BY r.pos)
 ),
 sessions AS (
-  SELECT id, app, excluded, title,
+  SELECT id, app, title,
     MAX(started_at, @from) AS start,
     MIN(COALESCE(ended_at, @to), @to) AS "end",
     started_at, ended_at, follows,
@@ -198,9 +203,9 @@ sessions AS (
  * would let a session run on through every other app to its own app's next
  * focus.
  */
-const APP_FILTER = "(@anyApp = 1 OR (app IS @app AND excluded = 0))";
+const APP_FILTER = "(@anyApp = 1 OR app IS @app)";
 
-const SESSION_COLUMNS = `id, app, excluded, title, start, "end", started_at, ended_at, follows`;
+const SESSION_COLUMNS = `id, app, title, start, "end", started_at, ended_at, follows`;
 
 /** Where the session running at @from began. Call with @to = @from + 1. */
 export const RUNNING_SESSION_SQL = `${SESSIONS_CTE}
@@ -229,20 +234,20 @@ export const SUMMARY_SQL = `${SESSIONS_CTE},
 s AS MATERIALIZED (SELECT * FROM sessions)
 SELECT * FROM (
   SELECT 'total' AS kind, SUM("end" - start) AS ms, SUM(is_switch) AS n,
-    NULL AS id, NULL AS app, NULL AS excluded, NULL AS title, NULL AS start, NULL AS "end",
+    NULL AS id, NULL AS app, NULL AS title, NULL AS start, NULL AS "end",
     NULL AS started_at, NULL AS ended_at, NULL AS follows
   FROM s
   UNION ALL
   SELECT 'app', SUM("end" - start), COUNT(*),
-    NULL, app, excluded, NULL, NULL, NULL, NULL, NULL, NULL
-  FROM s GROUP BY app, excluded
+    NULL, app, NULL, NULL, NULL, NULL, NULL, NULL
+  FROM s GROUP BY app
   UNION ALL
   SELECT * FROM (
     SELECT 'longest', "end" - start, 1, ${SESSION_COLUMNS}
     FROM s ORDER BY "end" - start DESC, start DESC LIMIT 1
   )
 )
-ORDER BY kind, ms DESC, app, excluded`;
+ORDER BY kind, ms DESC, app`;
 
 /**
  * Active time per app for each interval between consecutive @boundaries (a
@@ -253,9 +258,9 @@ export const ROLLUP_SQL = `${SESSIONS_CTE},
 intervals AS MATERIALIZED (
   SELECT key AS i, value AS lo, LEAD(value) OVER (ORDER BY key) AS hi FROM json_each(@boundaries)
 ),
-s AS MATERIALIZED (SELECT app, excluded, start, "end" FROM sessions)
-SELECT i, app, excluded, SUM(MIN("end", hi) - MAX(start, lo)) AS ms, COUNT(*) AS n
+s AS MATERIALIZED (SELECT app, start, "end" FROM sessions)
+SELECT i, app, SUM(MIN("end", hi) - MAX(start, lo)) AS ms, COUNT(*) AS n
 FROM intervals CROSS JOIN s ON s.start < hi AND s."end" > lo
 WHERE hi IS NOT NULL
-GROUP BY i, app, excluded
-ORDER BY i, ms DESC, app, excluded`;
+GROUP BY i, app
+ORDER BY i, ms DESC, app`;

@@ -1,5 +1,4 @@
 import type { AppRef } from "@timefold/contracts";
-import { EyeOff } from "lucide-react";
 import { identifyApp, type AppTone } from "../app-identity";
 import { useAppIcon } from "../use-app-icon";
 
@@ -36,7 +35,7 @@ export function AppTile({ app, size = "md" }: { app: AppRef; size?: keyof typeof
   const { initials, tone } = identifyApp(app);
   return (
     <span aria-hidden className={`grid shrink-0 place-items-center font-bold ${box} ${TONE[tone]}`}>
-      {app.excluded ? <EyeOff size={size === "sm" ? 13 : 18} strokeWidth={2} /> : initials}
+      {initials}
     </span>
   );
 }

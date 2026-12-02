@@ -20,7 +20,6 @@ function session(app: string | null, start: number, end: number, followsPrevious
   return {
     id: nextId,
     app,
-    excluded: false,
     title: "",
     start,
     end,
@@ -93,7 +92,7 @@ describe("mergeBlocks", () => {
 
   it("joins touching sessions of one app and counts them", () => {
     expect(mergeBlocks([session("a", 0, MIN), session("a", MIN, 2 * MIN)])).toEqual([
-      { app: { app: "a", excluded: false }, start: 0, end: 2 * MIN, sessionCount: 2 },
+      { app: { app: "a" }, start: 0, end: 2 * MIN, sessionCount: 2 },
     ]);
   });
 
@@ -127,17 +126,14 @@ describe("layoutLanes", () => {
   it("has no Other lane when everything fits, and a lane for unreadable processes", () => {
     const lanes = layoutLanes([session(null, 0, MIN)]);
     expect(lanes).toHaveLength(1);
-    expect(lanes[0]?.app).toEqual({ app: null, excluded: false });
+    expect(lanes[0]?.app).toEqual({ app: null });
   });
 
-  it("private apps have a lane of their own, apart from unreadable processes", () => {
-    const hidden = { ...session(null, MIN, 3 * MIN), excluded: true };
-    const lanes = layoutLanes([session(null, 0, MIN), hidden, session(null, 3 * MIN, 4 * MIN)]);
-    // The unreadable one is bridged only by under 30 s, so it stays two blocks.
-    expect(lanes.map((lane) => [lane.app?.excluded, lane.blocks.length])).toEqual([
-      [true, 1],
-      [false, 2],
-    ]);
+  it("leaves a gap where a private app was: it has no sessions at all", () => {
+    // Nothing comes back for the excluded stretch, so the two unreadable
+    // sessions around it are two blocks, not one bridged across it.
+    const lanes = layoutLanes([session(null, 0, MIN), session(null, 3 * MIN, 4 * MIN, false)]);
+    expect(lanes.map((lane) => [lane.app?.app, lane.blocks.length])).toEqual([[null, 2]]);
   });
 });
 
@@ -165,14 +161,14 @@ describe("finding sessions", () => {
 
 describe("momentOfApp", () => {
   const sessions = [session("a", 0, 10), session("b", 10, 20), session("a", 20, 40)];
-  const a = { app: "a", excluded: false };
+  const a = { app: "a" };
 
   it("keeps the moment when the app was in front, else takes the nearest one", () => {
     expect(momentOfApp(sessions, a, 5)).toBe(5);
     expect(momentOfApp(sessions, a, 12)).toBe(9);
     expect(momentOfApp(sessions, a, 18)).toBe(20);
-    expect(momentOfApp(sessions, { app: "missing", excluded: false }, 18)).toBeNull();
-    expect(momentOfApp(sessions, { app: null, excluded: true }, 18)).toBeNull();
+    expect(momentOfApp(sessions, { app: "missing" }, 18)).toBeNull();
+    expect(momentOfApp(sessions, { app: null }, 18)).toBeNull();
   });
 });
 

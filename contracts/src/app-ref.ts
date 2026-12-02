@@ -1,21 +1,22 @@
 import { z } from "zod";
 
 /**
- * Whose time something is. `excluded` is a private app: you asked TimeFold not
- * to record it, so there is time but no name. `app: null` without `excluded` is
- * a different thing: Windows wouldn't say which program it was.
+ * Whose time something is. `app: null` means Windows wouldn't say which
+ * program it was.
+ *
+ * An app you excluded never appears here at all: its focus events are stored
+ * naming nothing and start no session, so it has no time, no name and no
+ * place in any list. See storage/src/session-queries.ts.
  */
 export const appRefShape = {
-  /** Executable file name. Always null when `excluded`. */
+  /** Executable file name. */
   app: z.string().nullable(),
-  excluded: z.boolean(),
 };
 
 export const AppRef = z.strictObject(appRefShape);
 export type AppRef = z.infer<typeof AppRef>;
 
 /** One string per app, for maps and lists. Never shown. */
-export function appKey({ app, excluded }: AppRef): string {
-  if (excluded) return "private";
+export function appKey({ app }: AppRef): string {
   return app === null ? "unknown" : `app:${app}`;
 }

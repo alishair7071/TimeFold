@@ -14,7 +14,8 @@ interface Range {
  *
  * - While you pause recording: nothing.
  * - Inside a part of history you deleted: nothing that names a window.
- * - From an app you excluded: that some private app was in front, no more.
+ * - From an app you excluded: a focus naming nothing, which ends the session
+ *   before it and starts none of its own, no more.
  * - With text reading off: no text.
  */
 export class EventGate {

@@ -8,7 +8,6 @@ import { addDays, localMidnight } from "./local-time";
 import { SearchField } from "./SearchField";
 import { SearchPreview } from "./SearchPreview";
 import { SearchResultRow } from "./SearchResultRow";
-import { queryState } from "./search-text";
 import { useNow } from "./use-now";
 import { useSearch } from "./use-search";
 
@@ -53,7 +52,7 @@ export function SearchPage({
   // Days are the UI's business: core gets an instant.
   const today = localMidnight(now);
   const from = time === "any" ? undefined : time === "today" ? today : addDays(today, -6);
-  const state = queryState(query);
+  const browsing = query.trim() === "";
   const search = useSearch(api, { q: query, from, app: app ?? undefined });
   const chips = useAppChips(search.results, app);
 
@@ -98,14 +97,7 @@ export function SearchPage({
       </div>
 
       <div className="mt-6" aria-busy={search.busy}>
-        {state === "empty" ? (
-          <Notice title="Find anything you've seen">
-            Type a word that was on your screen or in a window title. Use &quot;quotes&quot; for an
-            exact phrase.
-          </Notice>
-        ) : state === "too-short" ? (
-          <Notice title="Keep typing">Search needs at least three characters of a word.</Notice>
-        ) : search.error !== null ? (
+        {search.error !== null ? (
           <p
             role="alert"
             className="rounded-control border border-danger-border bg-danger-soft px-4 py-3 text-body text-danger-ink"
@@ -115,8 +107,8 @@ export function SearchPage({
         ) : results === null ? (
           <p className="py-10 text-body text-ink-muted">Searching…</p>
         ) : results.length === 0 ? (
-          <Notice title="Nothing found">
-            No text or window title with these words
+          <Notice title={browsing ? "Nothing recorded yet" : "Nothing found"}>
+            {browsing ? "No moments" : "No text or window title with these words"}
             {time !== "any" || app !== null ? ", with the filters above" : ""}. Text is read after
             five seconds on a page, so a quick look isn&apos;t searchable.
           </Notice>
@@ -126,8 +118,10 @@ export function SearchPage({
               <p className="mb-3 text-body text-ink-secondary" role="status">
                 <span className="font-bold text-ink">
                   {results.length}
-                  {search.hasMore ? "+" : ""} {results.length === 1 ? "moment" : "moments"}
+                  {search.hasMore ? "+" : ""} {browsing ? "newest " : ""}
+                  {results.length === 1 ? "moment" : "moments"}
                 </span>
+                {browsing && " · everything you've seen, newest first"}
                 {search.ignoredTerms.length > 0 &&
                   ` · too short to search: ${search.ignoredTerms.join(", ")}`}
                 {search.capped && " · very common words: ranking the newest matches"}

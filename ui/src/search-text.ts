@@ -1,20 +1,7 @@
-import { MIN_SEARCH_CHARS } from "@timefold/contracts";
-
-export type QueryState = "empty" | "too-short" | "ready";
-
 /**
- * Whether there is anything to search for. Core decides the same and answers
- * 400 otherwise; this only saves asking while you type the first letters.
+ * Every query is searched for, the empty one included: it answers with the
+ * newest moments. So there is nothing to decide before asking core.
  */
-export function queryState(query: string): QueryState {
-  // Split as core does: "quoted phrases" whole, everything else by word.
-  const terms = [...query.matchAll(/"([^"]*)(?:"|$)|([^\s"]+)/g)]
-    .map(([, phrase, word]) => (phrase ?? word ?? "").trim())
-    .filter((term) => term !== "");
-  if (terms.length === 0) return "empty";
-  const longest = Math.max(...terms.map((term) => Array.from(term).length));
-  return longest < MIN_SEARCH_CHARS ? "too-short" : "ready";
-}
 
 export interface TextPart {
   text: string;

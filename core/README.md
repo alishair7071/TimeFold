@@ -38,7 +38,7 @@ Stop it with Ctrl+C, or by closing its stdin.
 | `GET /v1/sessions?from=&to=&limit=&app=&before=&after=` | Sessions clipped to the range, newest first (oldest first with `after`). Cursors are `<startedAt>:<id>`.                                              |
 | `POST /v1/rollups`                                      | Body `{ boundaries }`, ascending UTC ms, at most 200 over 31 days. Active time per interval.                                                          |
 | `GET /v1/app-icon?app=`                                 | The program's own icon as PNG, or 204 if it has none. Takes a file name, never a path. Kept in `<data-dir>/icons` ([app-icons.ts](src/app-icons.ts)). |
-| `GET /v1/search?q=&from=&to=&app=&cursor=&limit=`       | One result per session, best first. At least three characters of a word.                                                                              |
+| `GET /v1/search?q=&from=&to=&app=&cursor=&limit=`       | One result per session, best first. An empty `q` answers with the newest moments; one or two characters are scanned for, not indexed.                 |
 | `GET /v1/snapshots/:id?q=`                              | A captured text, with the words of `q` marked.                                                                                                        |
 | `GET /v1/sessions/:id/snapshot`                         | The newest text of a session.                                                                                                                         |
 | `GET` / `PUT /v1/settings`                              | All settings and their revision. 409 if they changed since that revision, 400 for anything unknown or invalid.                                        |

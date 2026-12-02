@@ -1,7 +1,6 @@
 import type { SearchResponse, SearchResult } from "@timefold/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiClient, SearchOptions } from "./create-api-client";
-import { queryState } from "./search-text";
 
 const DEBOUNCE_MS = 200;
 
@@ -27,7 +26,6 @@ interface Loaded {
 export function useSearch(api: ApiClient, options: SearchOptions): SearchState {
   const { q, from, app } = options;
   const key = JSON.stringify([q, from, app]);
-  const ready = queryState(q) === "ready";
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState<{ key: string; error: Error } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -35,7 +33,6 @@ export function useSearch(api: ApiClient, options: SearchOptions): SearchState {
   const more = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!ready) return;
     const abort = new AbortController();
     const timer = window.setTimeout(() => {
       api
@@ -54,7 +51,7 @@ export function useSearch(api: ApiClient, options: SearchOptions): SearchState {
       abort.abort();
       more.current?.abort();
     };
-  }, [api, q, from, app, key, ready]);
+  }, [api, q, from, app, key]);
 
   const cursor = loaded?.key === key ? loaded.last.nextCursor : null;
   const loadMore = useCallback(() => {
@@ -81,9 +78,9 @@ export function useSearch(api: ApiClient, options: SearchOptions): SearchState {
 
   const error = failed?.key === key ? failed.error : null;
   return {
-    results: ready ? (loaded?.results ?? null) : null,
-    busy: ready && error === null && (loaded?.key !== key || loadingMore),
-    error: ready ? error : null,
+    results: loaded?.results ?? null,
+    busy: error === null && (loaded?.key !== key || loadingMore),
+    error,
     ignoredTerms: loaded?.key === key ? loaded.last.ignoredTerms : [],
     capped: loaded?.key === key && loaded.last.capped,
     hasMore: cursor !== null,

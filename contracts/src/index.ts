@@ -32,6 +32,7 @@ export { PROTOCOL_VERSION } from "./protocol-version.js";
 export { ROLLUP_TOP_APPS, RollupInterval, RollupsRequest, RollupsResponse } from "./rollups.js";
 export {
   MatchedText,
+  INDEX_MIN_CHARS,
   MIN_SEARCH_CHARS,
   SearchQuery,
   SearchResponse,

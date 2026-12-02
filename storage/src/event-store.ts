@@ -43,6 +43,18 @@ export interface SearchOptions extends TimeRange {
   offset: number;
 }
 
+/**
+ * A search the index can't serve: one or two characters, shorter than the
+ * pieces it is built from, or nothing typed at all.
+ */
+export interface BrowseOptions extends TimeRange {
+  /** The text to look for. Empty means everything, newest first. */
+  contains: string;
+  app?: string;
+  limit: number;
+  offset: number;
+}
+
 /** Text with MARK_START and MARK_END around the matches. */
 export interface SearchHit {
   focusEventId: number;
@@ -149,6 +161,8 @@ export interface EventStore {
 
   /** One hit per session, best first. */
   search(options: SearchOptions): SearchPage;
+  /** The same answer without the index: see BrowseOptions. Newest first. */
+  browse(options: BrowseOptions): SearchPage;
   snapshot(id: number): TextSnapshot | null;
   /** The snapshot's text with matches marked, or null if it doesn't match. */
   markedSnapshot(id: number, match: string): string | null;

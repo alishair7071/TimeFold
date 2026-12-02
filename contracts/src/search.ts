@@ -1,8 +1,15 @@
 import { z } from "zod";
 import { EpochMs } from "./epoch-ms.js";
 
-/** The search index works on three-character pieces, so shorter words can't be found. */
-export const MIN_SEARCH_CHARS = 3;
+/** One character is a search. Less than that is an empty box, which shows everything. */
+export const MIN_SEARCH_CHARS = 1;
+
+/**
+ * The search index is built on three-character pieces, so it can't find
+ * anything shorter. One or two characters are scanned for instead: slower, but
+ * only over the newest rows. See storage/src/search-queries.ts.
+ */
+export const INDEX_MIN_CHARS = 3;
 
 /** Query string of `GET /v1/search`. No `from`/`to` means any time. */
 export const SearchQuery = z

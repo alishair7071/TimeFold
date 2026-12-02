@@ -51,6 +51,51 @@ WHERE search_index MATCH @match
 ORDER BY search_index.rowid DESC
 LIMIT @limit`;
 
+/**
+ * Searching WITHOUT the index, for what it cannot hold: one or two characters,
+ * shorter than the three-character pieces it is built from. An empty @like
+ * matches everything, which is what Search shows before you type.
+ *
+ * Both scans walk back from the newest row and stop at @limit, so a common
+ * letter costs nothing: the rows it wants are the first ones it reads. A rare
+ * one in a long history is the slow case, and the limit bounds it.
+ *
+ * LIKE ignores case for ASCII only, so "Ö" and "ö" are two searches here while
+ * the index treats them as one. The alternative is a scan with lower() on
+ * every row, which can use no index at all.
+ */
+export const TEXT_SCAN_SQL = `
+SELECT t.id, t.focus_event_id AS focusEventId, t.ts, t.app, t.title, t.text
+FROM text_snapshots AS t
+WHERE t.ts >= @from AND t.ts < @to
+  AND (@anyApp = 1 OR t.app IS @app)
+  AND (@like = ''
+    OR t.text LIKE '%' || @like || '%' ESCAPE '~'
+    OR t.title LIKE '%' || @like || '%' ESCAPE '~')
+ORDER BY t.id DESC
+LIMIT @limit`;
+
+/** The same for window titles. A title belongs to the focus before it. */
+export const TITLE_SCAN_SQL = `
+SELECT e.id, e.ts, e.app, e.title,
+  CASE e.type WHEN 'focus' THEN e.id ELSE (
+    SELECT f.id FROM events AS f
+    WHERE f.type = 'focus' AND f.ts <= e.ts ORDER BY f.ts DESC, f.id DESC LIMIT 1
+  ) END AS focusEventId
+FROM events AS e
+WHERE e.type IN ('focus', 'title_change')
+  AND e.title IS NOT NULL AND e.title <> ''
+  AND e.ts >= @from AND e.ts < @to
+  AND (@anyApp = 1 OR e.app IS @app)
+  AND (@like = '' OR e.title LIKE '%' || @like || '%' ESCAPE '~')
+ORDER BY e.id DESC
+LIMIT @limit`;
+
+/** What you typed as a piece of a LIKE pattern: its own wildcards mean nothing. */
+export function likePattern(raw: string): string {
+  return raw.replace(/[~%_]/g, (char) => `~${char}`);
+}
+
 /** Marks around matches. Control characters, which captured text never contains. */
 export const MARK_START = "\u0002";
 export const MARK_END = "\u0003";
@@ -78,3 +123,10 @@ export const EARLIER_SNAPSHOT_SQL = `
 SELECT * FROM text_snapshots
 WHERE ts >= @since AND ts < @before AND app IS @app AND title = @title
 ORDER BY ts DESC LIMIT 1`;
+
+/** Marks every occurrence, as highlight() does for an indexed search. */
+export function markOccurrences(value: string, needle: string): string {
+  if (needle === "") return value;
+  const pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  return value.replace(pattern, (found) => `${MARK_START}${found}${MARK_END}`);
+}

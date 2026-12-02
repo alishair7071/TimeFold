@@ -4,12 +4,13 @@
 
 ## Decisions
 
-1. **FTS5 with the trigram tokenizer.** It finds any part of a word, in any language, from three characters up. Shorter words can't be found, so they are refused, or ignored next to longer ones, and the UI says so.
-2. **The index stores no text** (external content). Text lives once, in `text_snapshots`. Snapshot ids start at 2^40, so an id alone says whether a row is a text or a title, and each is found by primary key.
-3. **Grouped by session.** A result is a focus event, and its session comes from `SESSIONS_CTE`: there is still one definition of a session. Text read during a stretch that turned out to be idle stays findable as a moment without a session.
-4. **Nothing typed reaches FTS5 as syntax.** Every word becomes a quoted string.
-5. **Very common words rank only the newest 2,500 matches.** Ranking all took over 300 ms for two common words on a month of data.
-6. **Snippets are made in core.** FTS5's `snippet()` allows 64 tokens, and a trigram token is one character step: about 69 characters, cut mid-word.
+1. **FTS5 with the trigram tokenizer.** It finds any part of a word, in any language, from three characters up.
+2. **What the index can't hold is scanned for.** One or two characters, and the empty search, never reach FTS5: the newest rows are walked with LIKE until the page is full ([search-queries.ts](../../storage/src/search-queries.ts)). The empty search matches everything, so Search shows the newest moments before you type. Next to a longer word a short one is still ignored, and the UI says so. (Amended: until December 2026 a search under three characters was refused with 400.)
+3. **The index stores no text** (external content). Text lives once, in `text_snapshots`. Snapshot ids start at 2^40, so an id alone says whether a row is a text or a title, and each is found by primary key.
+4. **Grouped by session.** A result is a focus event, and its session comes from `SESSIONS_CTE`: there is still one definition of a session. Text read during a stretch that turned out to be idle stays findable as a moment without a session.
+5. **Nothing typed reaches FTS5 as syntax.** Every word becomes a quoted string. A scan escapes the same text for LIKE, so `%` and `_` are plain characters too.
+6. **Very common words rank only the newest 2,500 matches.** Ranking all took over 300 ms for two common words on a month of data.
+7. **Snippets are made in core.** FTS5's `snippet()` allows 64 tokens, and a trigram token is one character step: about 69 characters, cut mid-word.
 
 ## A trap worth knowing
 

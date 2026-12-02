@@ -3,7 +3,7 @@ import {
   type SessionSnapshotResponse,
   type SnapshotResponse,
 } from "@timefold/contracts";
-import type { EventStore, TextSnapshot } from "@timefold/storage";
+import { markOccurrences, type EventStore, type TextSnapshot } from "@timefold/storage";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { toMatchedText } from "../matched-text.js";
@@ -28,8 +28,15 @@ export function registerSnapshotRoutes(app: FastifyInstance, store: EventStore):
 
     const snapshot = store.snapshot(params.data.id);
     if (snapshot === null) return reply.code(404).send({ error: "no such snapshot" });
-    const { match } = parseSearch(query.data.q ?? "");
-    const marked = match === null ? null : store.markedSnapshot(snapshot.id, match);
+    // A one- or two-character search isn't in the index, so its matches are
+    // marked here, the same way the scan marks them.
+    const { match, scan } = parseSearch(query.data.q ?? "");
+    const marked =
+      match !== null
+        ? store.markedSnapshot(snapshot.id, match)
+        : scan === ""
+          ? null
+          : markOccurrences(snapshot.text, scan);
     return toResponse(snapshot, marked);
   });
 

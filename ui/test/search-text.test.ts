@@ -1,24 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { queryState, splitAtMatches } from "../src/search-text";
-
-describe("queryState", () => {
-  it.each([
-    ["", "empty"],
-    ["   ", "empty"],
-    ['"', "empty"],
-    ["ab", "too-short"],
-    ["a b c", "too-short"],
-    ["日本", "too-short"],
-    ["😀😀", "too-short"],
-    ["abc", "ready"],
-    ["go to market", "ready"],
-    ['"a b"', "ready"],
-    ['"ab" cd ef', "too-short"],
-    ["日本語", "ready"],
-  ])("%j is %s", (query, state) => {
-    expect(queryState(query)).toBe(state);
-  });
-});
+import { splitAtMatches } from "../src/search-text";
 
 describe("splitAtMatches", () => {
   const joined = (text: string, matches: [number, number][]) =>

@@ -17,6 +17,7 @@ import {
   type ListSessionsOptions,
   type RunStart,
   type SearchHit,
+  type BrowseOptions,
   type SearchOptions,
   type SearchPage,
   type StoredSettings,
@@ -26,12 +27,16 @@ import {
 import { applyMigrations, loadMigrations, type MigrationReport } from "./migration-runner.js";
 import {
   EARLIER_SNAPSHOT_SQL,
+  likePattern,
   MARKED_ROW_SQL,
+  markOccurrences,
   MAX_TEXT_CANDIDATES,
   MAX_TITLE_CANDIDATES,
   SESSION_SNAPSHOT_SQL,
   TEXT_MATCHES_SQL,
+  TEXT_SCAN_SQL,
   TITLE_MATCHES_SQL,
+  TITLE_SCAN_SQL,
 } from "./search-queries.js";
 import {
   ROLLUP_SQL,
@@ -98,6 +103,25 @@ interface MatchRow {
   rank: number;
 }
 
+interface ScanParams extends TimeRange {
+  /** A LIKE pattern piece, already escaped. Empty matches every row. */
+  like: string;
+  anyApp: 0 | 1;
+  app: string | null;
+  limit: number;
+}
+
+/** A row found by scanning, which carries its own text: nothing marks it for us. */
+interface ScanRow {
+  id: number;
+  focusEventId: number | null;
+  ts: number;
+  app: string | null;
+  title: string;
+  /** Captured texts only; a title row has none. */
+  text?: string;
+}
+
 interface SnapshotRow {
   id: number;
   ts: number;
@@ -158,6 +182,8 @@ export class SqliteEventStore implements EventStore {
   readonly #focusTime: Database.Statement<[number], { ts: number }>;
   readonly #textMatches: Database.Statement<[MatchParams], MatchRow>;
   readonly #titleMatches: Database.Statement<[MatchParams], MatchRow>;
+  readonly #textScan: Database.Statement<[ScanParams], ScanRow>;
+  readonly #titleScan: Database.Statement<[ScanParams], ScanRow>;
   readonly #markedRow: Database.Statement<
     [{ match: string; id: number }],
     { title: string; body: string | null }
@@ -253,6 +279,8 @@ export class SqliteEventStore implements EventStore {
     this.#focusTime = this.#db.prepare("SELECT ts FROM events WHERE id = ? AND type = 'focus'");
     this.#textMatches = this.#db.prepare(TEXT_MATCHES_SQL);
     this.#titleMatches = this.#db.prepare(TITLE_MATCHES_SQL);
+    this.#textScan = this.#db.prepare(TEXT_SCAN_SQL);
+    this.#titleScan = this.#db.prepare(TITLE_SCAN_SQL);
     this.#markedRow = this.#db.prepare(MARKED_ROW_SQL);
     this.#snapshot = this.#db.prepare("SELECT * FROM text_snapshots WHERE id = ?");
     this.#sessionSnapshot = this.#db.prepare(SESSION_SNAPSHOT_SQL);
@@ -429,8 +457,54 @@ export class SqliteEventStore implements EventStore {
     } as const;
     const texts = this.#textMatches.all({ ...params, limit: MAX_TEXT_CANDIDATES });
     const titles = this.#titleMatches.all({ ...params, limit: MAX_TITLE_CANDIDATES });
-    const groups = rankBySession(texts, titles, asOf);
+    const page = this.#collect(
+      rankBySession(texts, titles, asOf),
+      asOf,
+      limit,
+      offset,
+      (best, group) => {
+        const marked = this.#markedRow.get({ match, id: best.id });
+        if (marked === undefined) return null;
+        return { title: marked.title, body: group.text === null ? null : (marked.body ?? "") };
+      },
+    );
+    return { ...page, capped: capped(texts.length, titles.length) };
+  }
 
+  browse({ contains, from, to, asOf = to, app, limit, offset }: BrowseOptions): SearchPage {
+    const params = {
+      like: likePattern(contains),
+      from,
+      to,
+      anyApp: app === undefined ? 1 : 0,
+      app: app ?? null,
+    } as const;
+    const texts = this.#textScan.all({ ...params, limit: MAX_TEXT_CANDIDATES });
+    const titles = this.#titleScan.all({ ...params, limit: MAX_TITLE_CANDIDATES });
+    const page = this.#collect(
+      groupByRecency(texts, titles),
+      asOf,
+      limit,
+      offset,
+      (best, group) => ({
+        title: markOccurrences(best.title, contains),
+        body: group.text === null ? null : markOccurrences(group.text.text ?? "", contains),
+      }),
+    );
+    return { ...page, capped: capped(texts.length, titles.length) };
+  }
+
+  /**
+   * The page of results both searches end with: one hit per group, skipping
+   * the groups that turn out to be nothing, and where the next page starts.
+   */
+  #collect<R extends { id: number; ts: number; app: string | null }>(
+    groups: readonly MatchGroup<R>[],
+    asOf: number,
+    limit: number,
+    offset: number,
+    mark: (best: R, group: MatchGroup<R>) => { title: string; body: string | null } | null,
+  ): Omit<SearchPage, "capped"> {
     const hits: SearchHit[] = [];
     let index = offset;
     for (; index < groups.length && hits.length < limit; index += 1) {
@@ -441,24 +515,20 @@ export class SqliteEventStore implements EventStore {
       // With text it stays findable, as a moment without a session.
       if (session === null && group.text === null) continue;
       const best = group.text ?? group.title;
-      const marked = best === null ? undefined : this.#markedRow.get({ match, id: best.id });
-      if (best === null || marked === undefined) continue;
+      const marked = best === null ? null : mark(best, group);
+      if (best === null || marked === null) continue;
       hits.push({
         focusEventId: group.focusEventId,
         app: best.app,
         markedTitle: marked.title,
-        markedText: group.text === null ? null : (marked.body ?? ""),
+        markedText: marked.body,
         ts: best.ts,
         matchCount: group.matchCount,
         snapshotId: group.text?.id ?? null,
         session,
       });
     }
-    return {
-      hits,
-      nextOffset: index < groups.length ? index : null,
-      capped: texts.length === MAX_TEXT_CANDIDATES || titles.length === MAX_TITLE_CANDIDATES,
-    };
+    return { hits, nextOffset: index < groups.length ? index : null };
   }
 
   snapshot(id: number): TextSnapshot | null {
@@ -633,13 +703,47 @@ function toSnapshot(row: SnapshotRow | undefined): TextSnapshot | null {
   return { id, focusEventId: focus_event_id, ts, app, title, text, truncated: truncated === 1 };
 }
 
-interface MatchGroup {
+interface MatchGroup<R = MatchRow> {
   focusEventId: number;
   /** The session's best matching text, and best matching title. */
-  text: MatchRow | null;
-  title: MatchRow | null;
+  text: R | null;
+  title: R | null;
   matchCount: number;
   score: number;
+}
+
+/** Only the newest candidates were looked at, so there may be older matches. */
+function capped(texts: number, titles: number): boolean {
+  return texts === MAX_TEXT_CANDIDATES || titles === MAX_TITLE_CANDIDATES;
+}
+
+/**
+ * One group per focus event, newest first. A scan has nothing to rank by: it
+ * finds whether a row contains the text, not how well it matches.
+ */
+function groupByRecency(
+  texts: readonly ScanRow[],
+  titles: readonly ScanRow[],
+): MatchGroup<ScanRow>[] {
+  const groups = new Map<number, MatchGroup<ScanRow>>();
+  const add = (row: ScanRow, kind: "text" | "title"): void => {
+    if (row.focusEventId === null) return;
+    const group = groups.get(row.focusEventId) ?? {
+      focusEventId: row.focusEventId,
+      text: null,
+      title: null,
+      matchCount: 0,
+      score: 0,
+    };
+    group.matchCount += 1;
+    group.score = Math.max(group.score, row.ts);
+    const current = group[kind];
+    if (current === null || row.ts > current.ts) group[kind] = row;
+    groups.set(row.focusEventId, group);
+  };
+  for (const row of texts) add(row, "text");
+  for (const row of titles) add(row, "title");
+  return [...groups.values()].sort((a, b) => b.score - a.score || b.focusEventId - a.focusEventId);
 }
 
 /** One group per focus event, best first: relevance blended with recency. */

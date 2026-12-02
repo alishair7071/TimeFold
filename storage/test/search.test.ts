@@ -6,7 +6,7 @@ import type { NewEvent } from "@timefold/contracts";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyMigrations, loadMigrations } from "../src/migration-runner.js";
-import { FIRST_SNAPSHOT_ID, MARK_START } from "../src/search-queries.js";
+import { FIRST_SNAPSHOT_ID, MARK_END, MARK_START } from "../src/search-queries.js";
 import { SqliteEventStore } from "../src/sqlite-event-store.js";
 
 const T0 = Date.UTC(2026, 10, 27, 9);
@@ -49,6 +49,10 @@ function text(ts: number, app: string, title: string, body: string): NewEvent {
 }
 const search = (match: string, options: { app?: string; from?: number; to?: number } = {}) =>
   store.search({ match, from: 0, to: at(10_000), limit: 30, offset: 0, ...options });
+const browse = (
+  contains: string,
+  options: { app?: string; from?: number; to?: number; limit?: number; offset?: number } = {},
+) => store.browse({ contains, from: 0, to: at(10_000), limit: 30, offset: 0, ...options });
 
 describe("storing texts", () => {
   it("links a text to the focus event before it, also in the same batch", () => {
@@ -215,5 +219,46 @@ describe("migration 004", () => {
     check.exec("DELETE FROM events WHERE title = 'Budget spreadsheet'");
     check.exec("INSERT INTO search_index (search_index, rank) VALUES ('integrity-check', 1)");
     check.close();
+  });
+});
+
+describe("browsing, where the index can't reach", () => {
+  beforeEach(() => {
+    store.insertBatch([
+      focus(at(0), "chrome.exe", "Invoice"),
+      text(at(6), "chrome.exe", "Invoice", "payment terms"),
+      focus(at(100), "Code.exe", "main.ts"),
+      text(at(106), "Code.exe", "main.ts", "const total = 2"),
+      focus(at(200), "slack.exe", "general"),
+    ]);
+  });
+
+  it("answers an empty search with everything, newest first", () => {
+    const { hits } = browse("");
+    expect(hits.map((hit) => hit.app)).toEqual(["slack.exe", "Code.exe", "chrome.exe"]);
+    // Nothing matched, so nothing is marked.
+    expect(hits.every((hit) => !hit.markedTitle.includes(MARK_START))).toBe(true);
+  });
+
+  it("finds one and two characters, which are shorter than the index holds", () => {
+    expect(search('"to"').hits).toHaveLength(0);
+    expect(browse("to").hits.map((hit) => hit.app)).toEqual(["Code.exe"]);
+    expect(browse("n").hits.map((hit) => hit.app)).toEqual(["slack.exe", "Code.exe", "chrome.exe"]);
+  });
+
+  it("marks what it found, in titles and in texts", () => {
+    const hit = browse("ta").hits[0];
+    expect(hit?.markedText).toBe(`const to${MARK_START}ta${MARK_END}l = 2`);
+    expect(browse("vo").hits[0]?.markedTitle).toBe(`In${MARK_START}vo${MARK_END}ice`);
+  });
+
+  it("ignores case, filters by app and by time, and pages", () => {
+    expect(browse("INVOICE").hits).toHaveLength(1);
+    expect(browse("", { app: "Code.exe" }).hits.map((hit) => hit.app)).toEqual(["Code.exe"]);
+    expect(browse("", { from: at(150) }).hits.map((hit) => hit.app)).toEqual(["slack.exe"]);
+    const page = browse("", { limit: 2 });
+    expect(page.hits).toHaveLength(2);
+    expect(page.nextOffset).toBe(2);
+    expect(browse("", { limit: 2, offset: 2 }).hits.map((hit) => hit.app)).toEqual(["chrome.exe"]);
   });
 });

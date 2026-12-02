@@ -1,28 +1,24 @@
-import {
-  MIN_SEARCH_CHARS,
-  SearchQuery,
-  type SearchResponse,
-  type SearchResult,
-} from "@timefold/contracts";
+import { SearchQuery, type SearchResponse, type SearchResult } from "@timefold/contracts";
 import type { EventStore, SearchHit } from "@timefold/storage";
 import type { FastifyInstance } from "fastify";
 import { toMatchedText, toSnippet } from "../matched-text.js";
 import { parseSearch } from "../search-query-parser.js";
 
-/** `GET /v1/search?q=&from=&to=&app=&cursor=&limit=`: one result per session, best first. */
+/**
+ * `GET /v1/search?q=&from=&to=&app=&cursor=&limit=`: one result per session,
+ * best first.
+ *
+ * An empty `q` is not an error: it answers with the newest moments, which is
+ * what the Search page shows before you type. One or two characters are
+ * shorter than the index can hold, so they are scanned for instead.
+ */
 export function registerSearchRoute(app: FastifyInstance, store: EventStore): void {
   app.get("/v1/search", async (request, reply) => {
     const query = SearchQuery.safeParse(request.query);
     if (!query.success) {
       return reply.code(400).send({ error: "invalid query", issues: query.error.issues });
     }
-    const { match, ignoredTerms } = parseSearch(query.data.q);
-    if (match === null) {
-      return reply
-        .code(400)
-        .send({ error: `type at least ${String(MIN_SEARCH_CHARS)} characters of a word` });
-    }
-
+    const { match, scan, ignoredTerms } = parseSearch(query.data.q);
     const now = Date.now();
     const cursor = query.data.cursor === undefined ? null : parseCursor(query.data.cursor);
     if (cursor === null && query.data.cursor !== undefined) {
@@ -31,15 +27,18 @@ export function registerSearchRoute(app: FastifyInstance, store: EventStore): vo
     // Every page of a search sees the same moment in time, so new events don't
     // shuffle results between pages.
     const asOf = cursor?.asOf ?? now;
-    const page = store.search({
-      match,
+    const where = {
       from: query.data.from ?? 0,
       to: Math.min(query.data.to ?? asOf, asOf),
       asOf,
       limit: query.data.limit,
       offset: cursor?.offset ?? 0,
       ...(query.data.app === undefined ? {} : { app: query.data.app }),
-    });
+    };
+    const page =
+      match === null
+        ? store.browse({ ...where, contains: scan })
+        : store.search({ ...where, match });
     const body: SearchResponse = {
       results: page.hits.map(toResult),
       nextCursor: page.nextOffset === null ? null : `${String(asOf)}:${String(page.nextOffset)}`,

@@ -1,5 +1,6 @@
 export {
   StoreBusyError,
+  type BrowseOptions,
   type EventCursor,
   type EventStore,
   type InsertResult,
@@ -22,6 +23,6 @@ export {
   type PruneResult,
 } from "./history-maintenance.js";
 export type { MigrationReport } from "./migration-runner.js";
-export { MARK_END, MARK_START } from "./search-queries.js";
+export { markOccurrences, MARK_END, MARK_START } from "./search-queries.js";
 export { MIN_SESSION_MS } from "./session-queries.js";
 export { SqliteEventStore } from "./sqlite-event-store.js";

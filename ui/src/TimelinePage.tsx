@@ -26,11 +26,14 @@ export function TimelinePage({
   api,
   bridge,
   openAt,
+  onOpenSession,
 }: {
   api: ApiClient;
   bridge: UiBridge;
   /** The moment to open at; null opens on today at now. */
   openAt: number | null;
+  /** Opens one session's own page. */
+  onOpenSession: (id: number) => void;
 }) {
   const now = useNow(NOW_TICK_MS);
   const today = localMidnight(now);
@@ -229,7 +232,13 @@ export function TimelinePage({
                 />
               )}
             </Card>
-            <SessionDetail api={api} session={selected} ts={ts} asOf={data?.requestedAt ?? now} />
+            <SessionDetail
+              api={api}
+              session={selected}
+              ts={ts}
+              asOf={data?.requestedAt ?? now}
+              onOpen={onOpenSession}
+            />
           </div>
         </div>
       )}

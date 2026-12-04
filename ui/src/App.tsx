@@ -5,6 +5,7 @@ import { EventLogPage } from "./EventLogPage";
 import { HomePage } from "./HomePage";
 import { readBridge } from "./read-bridge";
 import { SearchPage } from "./SearchPage";
+import { SessionPage } from "./SessionPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { Sidebar, type Page } from "./Sidebar";
 import { TimelinePage } from "./TimelinePage";
@@ -16,22 +17,30 @@ import { useSettings } from "./use-settings";
 const STATUS_POLL_MS = 2_000;
 const STORAGE_POLL_MS = 5_000;
 
+interface Route {
+  page: Page;
+  /** The session to show, on #session/<id> only. */
+  sessionId: number | null;
+}
+
 /**
- * The page lives in the URL hash (#timeline), so a reload keeps you where you
- * were. No router library: five pages don't need one.
+ * The page lives in the URL hash (#timeline, #session/42), so a reload keeps
+ * you where you were. No router library: six pages don't need one.
  */
-function pageFromHash(): Page {
+function routeFromHash(): Route {
+  const session = /^#session\/(\d{1,15})$/.exec(window.location.hash);
+  if (session?.[1] !== undefined) return { page: "session", sessionId: Number(session[1]) };
   switch (window.location.hash) {
     case "#timeline":
-      return "timeline";
+      return { page: "timeline", sessionId: null };
     case "#search":
-      return "search";
+      return { page: "search", sessionId: null };
     case "#settings":
-      return "settings";
+      return { page: "settings", sessionId: null };
     case "#event-log":
-      return "event-log";
+      return { page: "event-log", sessionId: null };
     default:
-      return "home";
+      return { page: "home", sessionId: null };
   }
 }
 
@@ -39,7 +48,10 @@ export function App() {
   const bridge = useMemo(() => readBridge(), []);
   const api = useMemo(() => createApiClient(bridge), [bridge]);
   const icons = useMemo(() => new AppIconCache(api), [api]);
-  const [page, setPage] = useState<Page>(pageFromHash);
+  const [route, setRoute] = useState<Route>(routeFromHash);
+  const { page } = route;
+  // Where a session was opened from, so Back goes there and not out of the app.
+  const [cameFrom, setCameFrom] = useState<Page>("home");
   // The moment the Timeline opens at. Another key mounts a fresh Timeline.
   const [target, setTarget] = useState<{ key: number; ts: number | null }>({ key: 0, ts: null });
   // Kept here, so it is still there when you come back from the Timeline.
@@ -65,15 +77,27 @@ export function App() {
 
   const navigate = (next: Page): void => {
     window.location.hash = next === "home" ? "" : next;
-    setPage(next);
+    setRoute({ page: next, sessionId: null });
   };
+  const openSession = (id: number): void => {
+    setCameFrom(page === "session" ? cameFrom : page);
+    window.location.hash = `session/${String(id)}`;
+    setRoute({ page: "session", sessionId: id });
+  };
+
+  // The browser's own Back and Forward, which only change the hash.
+  useEffect(() => {
+    const onHash = (): void => setRoute(routeFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   // The global shortcut: Search, ready to type over. Absent in a plain browser.
   useEffect(
     () =>
       bridge.onOpenSearch?.(() => {
         window.location.hash = "search";
-        setPage("search");
+        setRoute({ page: "search", sessionId: null });
         setSearchFocus((token) => token + 1);
       }),
     [bridge],
@@ -118,10 +142,28 @@ export function App() {
                 setQuery(words);
                 navigate("search");
               }}
+              onOpenSession={openSession}
+            />
+          )}
+          {page === "session" && route.sessionId !== null && (
+            <SessionPage
+              api={api}
+              sessionId={route.sessionId}
+              onBack={() => navigate(cameFrom)}
+              onShowInTimeline={(ts) => {
+                setTarget(({ key }) => ({ key: key + 1, ts }));
+                navigate("timeline");
+              }}
             />
           )}
           {page === "timeline" && (
-            <TimelinePage key={target.key} api={api} bridge={bridge} openAt={target.ts} />
+            <TimelinePage
+              key={target.key}
+              api={api}
+              bridge={bridge}
+              openAt={target.ts}
+              onOpenSession={openSession}
+            />
           )}
           {page === "search" && (
             <SearchPage
@@ -129,6 +171,7 @@ export function App() {
               query={query}
               onQueryChange={setQuery}
               focusToken={searchFocus}
+              onOpenSession={openSession}
               onShowInTimeline={(ts) => {
                 setTarget(({ key }) => ({ key: key + 1, ts }));
                 navigate("timeline");

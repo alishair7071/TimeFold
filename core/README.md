@@ -36,6 +36,7 @@ Stop it with Ctrl+C, or by closing its stdin.
 | `GET /v1/status`                                        | Whether capture is running, its pid, the restart count, and when the last event arrived.                                                              |
 | `GET /v1/summary?from=&to=`                             | Active time, app count, switch count, per-app totals, longest session. Range at most 31 days; `to` is capped at now.                                  |
 | `GET /v1/sessions?from=&to=&limit=&app=&before=&after=` | Sessions clipped to the range, newest first (oldest first with `after`). Cursors are `<startedAt>:<id>`.                                              |
+| `GET /v1/sessions/:id`                                  | One session, by the id of the focus event that began it. 404 once it is gone.                                                                         |
 | `POST /v1/rollups`                                      | Body `{ boundaries }`, ascending UTC ms, at most 200 over 31 days. Active time per interval.                                                          |
 | `GET /v1/app-icon?app=`                                 | The program's own icon as PNG, or 204 if it has none. Takes a file name, never a path. Kept in `<data-dir>/icons` ([app-icons.ts](src/app-icons.ts)). |
 | `GET /v1/search?q=&from=&to=&app=&cursor=&limit=`       | One result per session, best first. An empty `q` answers with the newest moments; one or two characters are scanned for, not indexed.                 |

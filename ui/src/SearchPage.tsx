@@ -28,6 +28,8 @@ interface SearchPageProps {
   /** Changes whenever the field should take the focus, with its text selected. */
   focusToken: number;
   onShowInTimeline: (ts: number) => void;
+  /** Opens one session's own page. */
+  onOpenSession: (id: number) => void;
 }
 
 /** Find any moment by the words that were on screen or in a window title. */
@@ -37,6 +39,7 @@ export function SearchPage({
   onQueryChange,
   focusToken,
   onShowInTimeline,
+  onOpenSession,
 }: SearchPageProps) {
   const now = useNow(NOW_TICK_MS);
   const [time, setTime] = useState<Time>("any");
@@ -124,7 +127,7 @@ export function SearchPage({
                 {browsing && " · everything you've seen, newest first"}
                 {search.ignoredTerms.length > 0 &&
                   ` · too short to search: ${search.ignoredTerms.join(", ")}`}
-                {search.capped && " · very common words: ranking the newest matches"}
+                {search.capped && !browsing && " · so many matches that these are the newest"}
               </p>
               <ol className="flex flex-col gap-3">
                 {results.map((result) => (
@@ -155,6 +158,7 @@ export function SearchPage({
                 result={selected}
                 query={query}
                 onShowInTimeline={onShowInTimeline}
+                onOpenSession={onOpenSession}
               />
             )}
           </div>

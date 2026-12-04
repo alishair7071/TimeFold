@@ -5,6 +5,7 @@ import {
   PauseResponse,
   RollupsResponse,
   SearchResponse,
+  Session,
   SessionSnapshotResponse,
   SessionsResponse,
   SettingsDocument,
@@ -36,6 +37,8 @@ export interface ApiClient {
   fetchStatus(): Promise<StatusResponse>;
   fetchSummary(range: TimeRange): Promise<SummaryResponse>;
   fetchSessions(range: TimeRange, options: SessionsOptions): Promise<SessionsResponse>;
+  /** One session, by the id of the focus event that began it. 404 if it is gone. */
+  fetchSession(id: number, signal: AbortSignal): Promise<Session>;
   fetchRollups(boundaries: readonly number[]): Promise<RollupsResponse>;
   search(options: SearchOptions, signal: AbortSignal): Promise<SearchResponse>;
   /** A captured text, with the words of `q` marked. */
@@ -116,6 +119,7 @@ export function createApiClient(bridge: UiBridge): ApiClient {
     fetchSummary: ({ from, to }) => request(`/v1/summary${query({ from, to })}`, SummaryResponse),
     fetchSessions: ({ from, to }, { limit, before, after }) =>
       request(`/v1/sessions${query({ from, to, limit, before, after })}`, SessionsResponse),
+    fetchSession: (id, signal) => request(`/v1/sessions/${String(id)}`, Session, { signal }),
     fetchRollups: (boundaries) => request("/v1/rollups", RollupsResponse, { body: { boundaries } }),
     search: ({ q, from, app, cursor }, signal) =>
       request(`/v1/search${query({ q, from, app, cursor })}`, SearchResponse, { signal }),

@@ -12,10 +12,18 @@ interface SearchPreviewProps {
   result: SearchResult;
   query: string;
   onShowInTimeline: (ts: number) => void;
+  /** Opens the session's own page. Absent for a moment that is no session. */
+  onOpenSession: (id: number) => void;
 }
 
-/** The selected result's whole text, and the way to its moment. */
-export function SearchPreview({ api, result, query, onShowInTimeline }: SearchPreviewProps) {
+/** The selected result's whole text, and the ways on to its moment. */
+export function SearchPreview({
+  api,
+  result,
+  query,
+  onShowInTimeline,
+  onOpenSession,
+}: SearchPreviewProps) {
   const { snapshotId, ts, app, title, session } = result;
   const load = useCallback(
     (signal: AbortSignal) => api.fetchSnapshot(snapshotId ?? 0, query, signal),
@@ -79,10 +87,19 @@ export function SearchPreview({ api, result, query, onShowInTimeline }: SearchPr
         )}
       </div>
 
+      {session !== null && (
+        <button
+          type="button"
+          onClick={() => onOpenSession(result.focusEventId)}
+          className="mt-4 w-full rounded-control border border-border bg-surface px-4 py-2.5 text-body font-semibold hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          Open this session
+        </button>
+      )}
       <button
         type="button"
         onClick={() => onShowInTimeline(ts)}
-        className="mt-4 w-full rounded-control bg-accent px-4 py-2.5 text-body font-bold text-white hover:bg-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="mt-3 w-full rounded-control bg-accent px-4 py-2.5 text-body font-bold text-white hover:bg-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         Show in timeline
       </button>

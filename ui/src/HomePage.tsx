@@ -35,10 +35,13 @@ export function HomePage({
   api,
   hotkey,
   onSearch,
+  onOpenSession,
 }: {
   api: ApiClient;
   hotkey: HotkeyStatus | undefined;
   onSearch: (query: string) => void;
+  /** Opens one session's own page. */
+  onOpenSession: (id: number) => void;
 }) {
   const state = usePolling(
     useMemo(
@@ -100,13 +103,19 @@ export function HomePage({
       {data === undefined ? (
         <p className="py-10 text-body text-ink-muted">Loading…</p>
       ) : (
-        <HomeContent data={data} />
+        <HomeContent data={data} onOpenSession={onOpenSession} />
       )}
     </>
   );
 }
 
-function HomeContent({ data }: { data: HomeData }) {
+function HomeContent({
+  data,
+  onOpenSession,
+}: {
+  data: HomeData;
+  onOpenSession: (id: number) => void;
+}) {
   const { today: summary, yesterday, sessions } = data;
   const longest = summary.longestSession;
   const delta = summary.activeMs - yesterday.activeMs;
@@ -167,8 +176,14 @@ function HomeContent({ data }: { data: HomeData }) {
         ) : (
           <ol>
             {sessions.sessions.map((session) => (
-              <li key={session.id} className="rounded-control hover:bg-page">
-                <SessionRow session={session} />
+              <li key={session.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpenSession(session.id)}
+                  className="block w-full cursor-pointer rounded-control text-left hover:bg-page focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                >
+                  <SessionRow session={session} />
+                </button>
               </li>
             ))}
           </ol>

@@ -6,6 +6,7 @@
 - **Timeline**: one whole local day (00:00 to 24:00), one lane per app, a playhead, the sessions list and a detail panel. Blocks are merged for display only ([timeline-layout.ts](src/timeline-layout.ts)); the list and playhead use the real sessions. Keys: ← → sessions, Shift+← → days, T for today. Today updates live from core's change stream ([read-stream.ts](src/read-stream.ts)).
 - **Search**: as you type, from the first character, with time and app filters, a preview of the captured text, and "Show in timeline". An empty box shows the newest moments, so the page is never blank. Captured text is always rendered as plain text, never as HTML.
 - **Settings** ([settings/](src/settings/)): what is recorded, how long it is kept, apps never recorded, the hotkey, deleting history. Anything that deletes asks first.
+- **Session** (`#session/<id>`): one session on a page of its own — what it was, when, how long, and all of its text with room to read it. Opened by clicking a session on Home, from the Timeline's detail panel, or from a search result, and by its own address after a reload.
 - **Event log** (under "Debug" in the sidebar): every raw event, including idle, lock and restart markers. Useful for checking why a duration came out as it did.
 - The sidebar's recording card, which pauses and resumes, and the storage meter.
 

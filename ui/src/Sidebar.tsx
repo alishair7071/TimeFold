@@ -17,7 +17,8 @@ import type { PollState } from "./use-polling";
 
 const NOW_TICK_MS = 30_000;
 
-export type Page = "home" | "timeline" | "search" | "settings" | "event-log";
+/** "session" is one session's own page: reached from a list, never from the menu. */
+export type Page = "home" | "timeline" | "search" | "settings" | "event-log" | "session";
 
 interface SidebarProps {
   api: ApiClient;

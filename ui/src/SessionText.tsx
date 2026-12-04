@@ -4,15 +4,20 @@ import type { ApiClient } from "./create-api-client";
 import { formatMoment, formatTime } from "./local-time";
 import { useLoaded } from "./use-snapshot";
 
-/** "Text on screen" in the Timeline's detail panel: the session's newest text. */
+/**
+ * "Text on screen": the session's newest text. In the Timeline's detail panel
+ * it is a short box; on the session's own page, `tall` gives it the room.
+ */
 export function SessionText({
   api,
   session,
   asOf,
+  tall = false,
 }: {
   api: ApiClient;
   session: Session;
   asOf: number;
+  tall?: boolean;
 }) {
   const load = useCallback(
     (signal: AbortSignal) => api.fetchSessionSnapshot(session.id, signal),
@@ -24,7 +29,7 @@ export function SessionText({
   const snapshot = data?.snapshot ?? null;
 
   return (
-    <section className="mt-6 border-t border-border pt-5" aria-label="Text on screen">
+    <section className={tall ? "" : "mt-6 border-t border-border pt-5"} aria-label="Text on screen">
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="text-meta font-bold tracking-[0.06em] text-ink-muted uppercase">
           Text on screen
@@ -41,7 +46,7 @@ export function SessionText({
         tabIndex={0}
         role="region"
         aria-label="Captured text"
-        className="mt-2 max-h-[240px] overflow-y-auto rounded-control bg-page px-4 py-3 text-body break-words whitespace-pre-wrap text-ink-secondary focus-visible:outline-2 focus-visible:outline-accent"
+        className={`mt-2 overflow-y-auto rounded-control bg-page px-4 py-3 text-body break-words whitespace-pre-wrap text-ink-secondary focus-visible:outline-2 focus-visible:outline-accent ${tall ? "max-h-[60vh] min-h-[320px]" : "max-h-[240px]"}`}
       >
         {error !== null ? (
           <span className="text-danger-ink">Could not load the text: {error.message}</span>

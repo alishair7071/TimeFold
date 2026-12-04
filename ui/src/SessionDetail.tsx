@@ -15,9 +15,11 @@ interface SessionDetailProps {
   ts: number;
   /** When the day's data was read: where a session still going on has got to. */
   asOf: number;
+  /** Opens this session's own page, where there is room for all of its text. */
+  onOpen: (id: number) => void;
 }
 
-export function SessionDetail({ api, session, ts, asOf }: SessionDetailProps) {
+export function SessionDetail({ api, session, ts, asOf, onOpen }: SessionDetailProps) {
   return (
     <Card className="px-7 py-7">
       {session === null ? (
@@ -31,6 +33,13 @@ export function SessionDetail({ api, session, ts, asOf }: SessionDetailProps) {
         <>
           <SessionFacts session={session} ts={ts} asOf={asOf} />
           <SessionText api={api} session={session} asOf={asOf} />
+          <button
+            type="button"
+            onClick={() => onOpen(session.id)}
+            className="mt-5 w-full rounded-control border border-border bg-surface px-4 py-2.5 text-body font-semibold hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            Open this session
+          </button>
         </>
       )}
     </Card>

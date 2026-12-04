@@ -155,6 +155,11 @@ export function hourBoundaries({ from, to }: TimeRange): number[] {
 
 const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 
+/** "Sat" */
+export function formatWeekday(epochMs: number): string {
+  return weekdayFormat.format(new Date(epochMs));
+}
+
 /** Monday first. */
 export function weekdayNames(): string[] {
   // 1 January 2024 was a Monday.

@@ -2,7 +2,7 @@
 
 **Owns:** what you see. In phase 5, stage A:
 
-- **Home**: active time (vs the same time yesterday), apps used and window switches, longest focus, activity by hour, recent sessions, top apps. Refreshes every 10 s.
+- **Home**: active time (vs the same time yesterday), apps used and window switches, longest focus, activity by hour or by day over the last seven ([hour-bars.ts](src/hour-bars.ts)), recent sessions that open their own page, top apps. Refreshes every 10 s.
 - **Timeline**: one whole local day (00:00 to 24:00), one lane per app, a playhead, the sessions list and a detail panel. Blocks are merged for display only ([timeline-layout.ts](src/timeline-layout.ts)); the list and playhead use the real sessions. Keys: ← → sessions, Shift+← → days, T for today. Today updates live from core's change stream ([read-stream.ts](src/read-stream.ts)).
 - **Timeline, Week**: the same page switched to Week — seven days of hours, Monday first, each square one local hour shaded against the week's busiest ([week-grid.ts](src/week-grid.ts), [WeekView.tsx](src/WeekView.tsx)). Clicking an hour opens it in Day. One rollup request covers the week (169 boundaries, under the 200 allowed) and a summary gives its totals, because rollups know hours, not session counts. ← → move by week there.
 - **Search**: as you type, from the first character, with time and app filters, a preview of the captured text, and "Show in timeline". An empty box shows the newest moments, so the page is never blank. Captured text is always rendered as plain text, never as HTML.

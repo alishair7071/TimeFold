@@ -1,5 +1,5 @@
 import type { RollupInterval } from "@timefold/contracts";
-import { hourBoundaries, type TimeRange } from "./local-time";
+import { addDays, hourBoundaries, type TimeRange } from "./local-time";
 
 export interface HourBar {
   from: number;
@@ -15,14 +15,33 @@ export function hoursSoFar(day: TimeRange, now: number): number[] {
   return [...hourBoundaries(day).filter((hour) => hour < now), now];
 }
 
-/** One bar per local hour of the whole day. Hours still to come are empty bars. */
-export function hourBars(day: TimeRange, intervals: readonly RollupInterval[]): HourBar[] {
-  const hours = hourBoundaries(day);
-  const byHour = new Map(intervals.map(({ from, activeMs }) => [from, activeMs]));
-  return hours.slice(1).map((to, i) => {
-    const from = hours[i] ?? to;
-    return { from, to, activeMs: byHour.get(from) ?? 0 };
+/**
+ * One bar per interval between consecutive boundaries, in order. An interval
+ * the rollup didn't answer for is an empty bar, not a missing one, so hours
+ * still to come still take their place on the chart.
+ */
+export function barsBetween(
+  boundaries: readonly number[],
+  intervals: readonly RollupInterval[],
+): HourBar[] {
+  const byFrom = new Map(intervals.map(({ from, activeMs }) => [from, activeMs]));
+  return boundaries.slice(1).map((to, i) => {
+    const from = boundaries[i] ?? to;
+    return { from, to, activeMs: byFrom.get(from) ?? 0 };
   });
+}
+
+/** One bar per local hour of the whole day. */
+export function hourBars(day: TimeRange, intervals: readonly RollupInterval[]): HourBar[] {
+  return barsBetween(hourBoundaries(day), intervals);
+}
+
+/**
+ * Boundaries for the last `days` days: every local midnight, then `now`. The
+ * last bar is today so far, so it means the same as the Active time card.
+ */
+export function recentDays(now: number, days: number): number[] {
+  return [...Array.from({ length: days }, (_, i) => addDays(now, i - (days - 1))), now];
 }
 
 /** The run of `length` consecutive bars with the most active time; null if none has any. */

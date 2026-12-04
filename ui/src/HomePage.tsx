@@ -9,7 +9,7 @@ import { formatDuration, formatDurationDelta } from "./format-duration";
 import { addDays, formatClock, formatDate, greeting, sameTimeYesterday, today } from "./local-time";
 import { HomeSearchBox } from "./HomeSearchBox";
 import { HourChart } from "./HourChart";
-import { hourBars, hoursSoFar, type HourBar } from "./hour-bars";
+import { barsBetween, hourBars, hoursSoFar, recentDays, type HourBar } from "./hour-bars";
 import { SessionRow } from "./SessionRow";
 import { TopApps } from "./TopApps";
 import { usePolling } from "./use-polling";
@@ -17,13 +17,16 @@ import { usePolling } from "./use-polling";
 /** Durations move slowly; every 10 s is plenty and keeps the queries rare. */
 const REFRESH_MS = 10_000;
 const RECENT_SESSIONS = 8;
+const RECENT_DAYS = 7;
 
 interface HomeData {
   now: number;
   today: SummaryResponse;
   yesterday: SummaryResponse;
   sessions: SessionsResponse;
+  /** One bar per hour of today, and one per day of the last seven. */
   bars: HourBar[];
+  dayBars: HourBar[];
 }
 
 /**
@@ -50,12 +53,15 @@ export function HomePage({
         const now = Date.now();
         const range = today(now);
         const day = { from: range.from, to: addDays(now, 1) };
-        const [todaySummary, yesterday, sessions, hours] = await Promise.all([
+        const week = recentDays(now, RECENT_DAYS);
+        const [todaySummary, yesterday, sessions, hours, days] = await Promise.all([
           api.fetchSummary(range),
           api.fetchSummary(sameTimeYesterday(now)),
           api.fetchSessions(range, { limit: RECENT_SESSIONS }),
           // Ends at the same `now` as the summary, so the hours add up to it.
           api.fetchRollups(hoursSoFar(day, now)),
+          // Eight boundaries; core answers the days that have passed from its cache.
+          api.fetchRollups(week),
         ]);
         return {
           now,
@@ -63,6 +69,7 @@ export function HomePage({
           yesterday,
           sessions,
           bars: hourBars(day, hours.intervals),
+          dayBars: barsBetween(week, days.intervals),
         };
       },
       [api],
@@ -160,7 +167,7 @@ function HomeContent({
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)_400px] items-stretch gap-4">
-        <HourChart bars={data.bars} />
+        <HourChart hours={data.bars} days={data.dayBars} />
         <Card className="px-7 py-6">
           <h2 className="mb-5 text-card-title">Top apps today</h2>
           <TopApps apps={summary.apps} activeMs={summary.activeMs} />

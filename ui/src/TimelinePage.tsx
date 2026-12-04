@@ -14,12 +14,16 @@ import { TimelineLanes } from "./TimelineLanes";
 import { indexAt, lastStartingAtOrBefore, layoutLanes, momentOfApp } from "./timeline-layout";
 import { useDay } from "./use-day";
 import { useNow } from "./use-now";
+import { useWeek } from "./use-week";
+import { WeekView } from "./WeekView";
+import { weekStart } from "./week-grid";
 
 const NOW_TICK_MS = 10_000;
 const VIEWS = [
   { value: "day", label: "Day" },
-  { value: "week", label: "Week", disabledReason: "Coming soon" },
+  { value: "week", label: "Week" },
 ] as const;
+type View = (typeof VIEWS)[number]["value"];
 
 /** Pick any moment of any day and see what you were doing. */
 export function TimelinePage({
@@ -44,20 +48,39 @@ export function TimelinePage({
   // Null means "now" on today, and the first session on any other day.
   const [pickedTs, setPickedTs] = useState<number | null>(openAt);
   const [notice, setNotice] = useState("");
+  const [view, setView] = useState<View>("day");
 
   const day = pickedDay ?? today;
   const isToday = day === today;
+  const shownWeek = weekStart(day);
+  const thisWeek = weekStart(today);
+  const atLatest = view === "day" ? isToday : shownWeek === thisWeek;
   const dayRange = useMemo(() => ({ from: day, to: addDays(day, 1) }), [day]);
   const { data, error, connected } = useDay(api, bridge, dayRange, isToday);
 
-  const goTo = useCallback((nextDay: number | null, ts: number | null): void => {
-    setNotice("");
-    setPickedDay(nextDay);
-    setPickedTs(ts);
-  }, []);
+  const goTo = useCallback(
+    (nextDay: number | null, ts: number | null): void => {
+      setNotice("");
+      setPickedDay(nextDay);
+      setPickedTs(ts);
+    },
+    // All three are setState functions, and so never change.
+    [setNotice, setPickedDay, setPickedTs],
+  );
   const goToDay = (next: number): void => {
     if (next > today) return;
     goTo(next === today ? null : next, null);
+  };
+  /** The arrows and Shift+arrows move by a day or a week, whichever is shown. */
+  const goToWeek = (next: number): void => {
+    if (next > thisWeek) return;
+    // Anchored on the week's Monday, except this week, which follows today.
+    goTo(next === thisWeek ? null : next, null);
+  };
+  const stepRange = (back: boolean): void => {
+    const by = back ? -1 : 1;
+    if (view === "day") goToDay(addDays(day, by));
+    else goToWeek(addDays(shownWeek, by * 7));
   };
   // Picking a moment also pins its day. Otherwise, left open past midnight, the
   // page would move to the new day with the playhead still on the old one.
@@ -68,6 +91,8 @@ export function TimelinePage({
     [goTo, day],
   );
 
+  // Asked again as the clock ticks only while it is the current week.
+  const week = useWeek(api, shownWeek, shownWeek === thisWeek ? now : 0);
   const sessions = data?.sessions;
   const selectInApp = useCallback(
     (clicked: number, app: AppRef): void => {
@@ -131,7 +156,7 @@ export function TimelinePage({
       }
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         const back = event.key === "ArrowLeft";
-        if (event.shiftKey) goToDay(addDays(day, back ? -1 : 1));
+        if (event.shiftKey || view === "week") stepRange(back);
         else step(back ? "before" : "after");
       } else if (event.key.toLowerCase() === "t" && !event.shiftKey) {
         goTo(null, null);
@@ -150,31 +175,40 @@ export function TimelinePage({
         <div>
           <h1 className="text-title">Timeline</h1>
           <p className="mt-1.5 text-[15px] text-ink-secondary">
-            Scrub through your day — click any block to jump to that moment
+            {view === "day"
+              ? "Scrub through your day — click any block to jump to that moment"
+              : "Seven days of hours — click any hour to open that moment"}
           </p>
         </div>
         <div className="flex items-center gap-3">
           <div className="flex items-center rounded-control border border-border bg-surface p-1">
-            <DayButton label="Previous day" onClick={() => goToDay(addDays(day, -1))}>
+            <DayButton
+              label={view === "day" ? "Previous day" : "Previous week"}
+              onClick={() => stepRange(true)}
+            >
               <ChevronLeft size={18} strokeWidth={2} aria-hidden />
             </DayButton>
             <DayPicker api={api} selected={day} today={today} onPick={goToDay} />
-            <DayButton label="Next day" disabled={isToday} onClick={() => goToDay(addDays(day, 1))}>
+            <DayButton
+              label={view === "day" ? "Next day" : "Next week"}
+              disabled={atLatest}
+              onClick={() => stepRange(false)}
+            >
               <ChevronRight size={18} strokeWidth={2} aria-hidden />
             </DayButton>
           </div>
-          <SegmentedControl label="View" options={VIEWS} value="day" onChange={() => undefined} />
+          <SegmentedControl label="View" options={VIEWS} value={view} onChange={setView} />
           <button
             type="button"
             onClick={() => goTo(null, null)}
             className="rounded-control bg-accent px-4 py-2.5 text-body font-bold text-white hover:bg-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
-            Jump to now
+            {view === "day" ? "Jump to now" : "This week"}
           </button>
         </div>
       </header>
 
-      {error !== null && (
+      {view === "day" && error !== null && (
         <p
           role="alert"
           className="mb-4 rounded-control border border-danger-border bg-danger-soft px-4 py-3 text-body text-danger-ink"
@@ -182,18 +216,38 @@ export function TimelinePage({
           Could not load this day: {error.message}
         </p>
       )}
-      {!connected && (
+      {view === "day" && !connected && (
         <p role="status" className="mb-4 text-body text-ink-muted">
           Live updates are paused. Reconnecting…
         </p>
       )}
-      {data?.truncated === true && (
+      {view === "day" && data?.truncated === true && (
         <p role="status" className="mb-4 text-body text-ink-muted">
           This day has more than 20,000 sessions. The earliest ones are not shown.
         </p>
       )}
 
-      {sessions === undefined || newestFirst === undefined ? (
+      {view === "week" ? (
+        week.error !== null ? (
+          <p
+            role="alert"
+            className="rounded-control border border-danger-border bg-danger-soft px-4 py-3 text-body text-danger-ink"
+          >
+            Could not load this week: {week.error.message}
+          </p>
+        ) : week.data === undefined ? (
+          <p className="py-10 text-body text-ink-muted">Loading…</p>
+        ) : (
+          <WeekView
+            data={week.data}
+            today={today}
+            onPick={(ts) => {
+              setView("day");
+              goTo(localMidnight(ts), ts);
+            }}
+          />
+        )
+      ) : sessions === undefined || newestFirst === undefined ? (
         <p className="py-10 text-body text-ink-muted">{error === null ? "Loading…" : ""}</p>
       ) : (
         <div className="flex flex-col gap-4">

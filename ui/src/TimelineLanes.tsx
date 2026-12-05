@@ -1,13 +1,12 @@
 import { appKey, type AppRef } from "@timefold/contracts";
-import { memo, type MouseEvent } from "react";
+import { memo, useEffect, useRef, useState, type MouseEvent } from "react";
 import { identifyApp, type AppTone } from "./app-identity";
 import { AppTile } from "./components/AppTile";
 import { formatDuration } from "./format-duration";
+import { hourTicks } from "./hour-ticks";
 import { formatClock, type TimeRange } from "./local-time";
 import { blockNear, percentOf, type Block, type Lane } from "./timeline-layout";
 
-/** Hours per ruler label: 25 of them would touch. */
-const LABEL_EVERY = 2;
 /** Blocks at least this wide have room for a label. */
 const LABEL_PERCENT = 7;
 
@@ -49,20 +48,7 @@ export const TimelineLanes = memo(function TimelineLanes({
 }: TimelineLanesProps) {
   return (
     <div>
-      <div className="relative ml-[180px] h-8" aria-hidden>
-        {hours.map(
-          (hour, index) =>
-            index % LABEL_EVERY === 0 && (
-              <span
-                key={hour}
-                className="absolute top-1 -translate-x-1/2 text-meta whitespace-nowrap text-ink-muted tabular-nums"
-                style={{ left: `${String(percentOf(range, hour))}%` }}
-              >
-                {hour === range.to ? "24:00" : formatClock(hour)}
-              </span>
-            ),
-        )}
-      </div>
+      <HourRuler hours={hours} range={range} />
       <div className="flex flex-col gap-2.5">
         {lanes.map((lane) => (
           <LaneRow
@@ -76,6 +62,50 @@ export const TimelineLanes = memo(function TimelineLanes({
     </div>
   );
 });
+
+/**
+ * The hour ruler: a tick on every hour, a label on as many as fit. The track is
+ * measured, so the same ruler reads well in a narrow window and a wide one.
+ */
+function HourRuler({ hours, range }: { hours: readonly number[]; range: TimeRange }) {
+  const track = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+
+  useEffect(() => {
+    const box = track.current;
+    if (box === null) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry?.contentRect.width ?? 0));
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+
+  const ticks = hourTicks(hours, width);
+  const last = ticks.length - 1;
+  return (
+    <div ref={track} className="relative ml-[180px] mb-1 h-9" aria-hidden>
+      {ticks.map(({ ts, label }, index) => (
+        <span key={ts}>
+          <span
+            className={`absolute bottom-0 w-px ${label === null ? "h-1 bg-border" : "h-2 bg-ink-muted/50"}`}
+            style={{ left: `${String(percentOf(range, ts))}%` }}
+          />
+          {label !== null && (
+            <span
+              className={`absolute top-0.5 text-meta whitespace-nowrap text-ink-muted tabular-nums ${
+                // The first and last labels sit inside the track; a centred one
+                // would hang over the lane names, or off the right edge.
+                index === 0 ? "" : index === last ? "-translate-x-full" : "-translate-x-1/2"
+              }`}
+              style={{ left: `${String(percentOf(range, ts))}%` }}
+            >
+              {label}
+            </span>
+          )}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 function LaneRow({
   lane,

@@ -1,5 +1,5 @@
 import type { SearchResult } from "@timefold/contracts";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { identifyApp, namedApp } from "./app-identity";
 import { AppTile } from "./components/AppTile";
 import { Card } from "./components/Card";
@@ -8,11 +8,19 @@ import { addDays, localMidnight } from "./local-time";
 import { SearchField } from "./SearchField";
 import { SearchPreview } from "./SearchPreview";
 import { SearchResultRow } from "./SearchResultRow";
+import { SegmentedControl } from "./components/SegmentedControl";
+import { TimeSearch } from "./TimeSearch";
 import { useNow } from "./use-now";
 import { useSearch } from "./use-search";
 
 const NOW_TICK_MS = 60_000;
 const MAX_APP_CHIPS = 6;
+
+const TABS = [
+  { value: "text", label: "By text" },
+  { value: "time", label: "By time" },
+] as const;
+type Tab = (typeof TABS)[number]["value"];
 
 const TIMES = [
   { value: "any", label: "Any time" },
@@ -32,7 +40,10 @@ interface SearchPageProps {
   onOpenSession: (id: number) => void;
 }
 
-/** Find any moment by the words that were on screen or in a window title. */
+/**
+ * Find any moment two ways: by the words that were on screen or in a window
+ * title, or by the time itself — an instant, or the minutes between two times.
+ */
 export function SearchPage({
   api,
   query,
@@ -42,15 +53,83 @@ export function SearchPage({
   onOpenSession,
 }: SearchPageProps) {
   const now = useNow(NOW_TICK_MS);
-  const [time, setTime] = useState<Time>("any");
-  const [app, setApp] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [tab, setTab] = useState<Tab>("text");
 
   const field = useRef<HTMLInputElement>(null);
+  // The global shortcut opens Search to type in, so it always means the words
+  // tab. Switched during the render that the new token arrives in, so the field
+  // exists by the time the effect below reaches for it.
+  const [focusSeen, setFocusSeen] = useState(focusToken);
+  if (focusSeen !== focusToken) {
+    setFocusSeen(focusToken);
+    setTab("text");
+  }
   useEffect(() => {
     field.current?.focus();
     field.current?.select();
   }, [focusToken]);
+
+  return (
+    <>
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-title">Search</h1>
+          <p className="mt-1.5 text-[15px] text-ink-secondary">
+            {tab === "text"
+              ? "Any words you saw on screen or in a window title"
+              : "Any moment, down to the second — or everything between two times"}
+          </p>
+        </div>
+        <SegmentedControl label="Search by" options={TABS} value={tab} onChange={setTab} />
+      </header>
+
+      {tab === "time" ? (
+        <div className="mt-6">
+          <TimeSearch
+            api={api}
+            now={now}
+            onOpenSession={onOpenSession}
+            onShowInTimeline={onShowInTimeline}
+          />
+        </div>
+      ) : (
+        <TextSearch
+          api={api}
+          query={query}
+          onQueryChange={onQueryChange}
+          field={field}
+          now={now}
+          onShowInTimeline={onShowInTimeline}
+          onOpenSession={onOpenSession}
+        />
+      )}
+    </>
+  );
+}
+
+interface TextSearchProps {
+  api: ApiClient;
+  query: string;
+  onQueryChange: (query: string) => void;
+  field: RefObject<HTMLInputElement | null>;
+  now: number;
+  onShowInTimeline: (ts: number) => void;
+  onOpenSession: (id: number) => void;
+}
+
+/** The words tab: what was on screen, with the moment it was read. */
+function TextSearch({
+  api,
+  query,
+  onQueryChange,
+  field,
+  now,
+  onShowInTimeline,
+  onOpenSession,
+}: TextSearchProps) {
+  const [time, setTime] = useState<Time>("any");
+  const [app, setApp] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
 
   // Days are the UI's business: core gets an instant.
   const today = localMidnight(now);
@@ -66,7 +145,6 @@ export function SearchPage({
 
   return (
     <>
-      <h1 className="text-title">Search</h1>
       <div className="mt-5">
         <SearchField ref={field} value={query} onChange={onQueryChange} />
       </div>
